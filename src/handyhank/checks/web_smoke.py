@@ -5,6 +5,7 @@ verifies that the expected texts appear in the page and that the console has no 
 Usage: web_smoke.py --dist <build directory> [--path /login] [--expect "Login"]... [--ignore "regex"]...
 Exits 0 if everything is fine, 1 otherwise.
 """
+
 import argparse
 import glob
 import http.server
@@ -36,7 +37,9 @@ def find_playwright():
     if env and os.path.isdir(env):
         return env
     try:
-        out = subprocess.run(["node", "-p", "require.resolve('playwright-core')"], capture_output=True, text=True, timeout=30)
+        out = subprocess.run(
+            ["node", "-p", "require.resolve('playwright-core')"], capture_output=True, text=True, timeout=30
+        )
         p = out.stdout.strip()
         if out.returncode == 0 and p:
             d = os.path.dirname(p)
@@ -63,7 +66,10 @@ class H(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+port = s.getsockname()[1]
+s.close()
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
@@ -98,14 +104,33 @@ else:
         sys.exit("Chrome/Chromium not found")
     prof = tempfile.mkdtemp(prefix="websmoke-")
     try:
-        r = subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--user-data-dir=" + prof,
-                            "--enable-logging=stderr", "--v=0", f"--virtual-time-budget={a.budget}", "--dump-dom", url],
-                           capture_output=True, text=True, timeout=120)
+        r = subprocess.run(
+            [
+                chrome,
+                "--headless=new",
+                "--disable-gpu",
+                "--no-first-run",
+                "--user-data-dir=" + prof,
+                "--enable-logging=stderr",
+                "--v=0",
+                f"--virtual-time-budget={a.budget}",
+                "--dump-dom",
+                url,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
     finally:
         shutil.rmtree(prof, ignore_errors=True)
     dom = r.stdout
     console = [l for l in r.stderr.splitlines() if "CONSOLE" in l]
-    errors = [l for l in console if re.search(r"error|uncaught|failed|exception", l, re.IGNORECASE) and not any(re.search(i, l) for i in a.ignore)]
+    errors = [
+        l
+        for l in console
+        if re.search(r"error|uncaught|failed|exception", l, re.IGNORECASE)
+        and not any(re.search(i, l) for i in a.ignore)
+    ]
 srv.shutdown()
 missing = [e for e in a.expect if e not in dom]
 text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", dom))).strip()

@@ -3,6 +3,7 @@
 Subcommands: run, resume, report, list, lesson, cost, mcp, init.
 Exit codes: 0 done, 3 needs input from the foreman, 4 step limit reached, 1 error.
 """
+
 import argparse
 import json
 import os
@@ -24,21 +25,49 @@ EXIT = {"done": 0, "needs_input": 3, "max_steps": 4}
 
 def cmd_run(spec_path):
     spec = yaml.safe_load(open(spec_path))
-    rid = time.strftime("%Y%m%d-%H%M%S-") + re.sub(r"[^a-z0-9]+", "-", spec.get("title", "task").lower())[:30].strip("-")
+    rid = time.strftime("%Y%m%d-%H%M%S-") + re.sub(r"[^a-z0-9]+", "-", spec.get("title", "task").lower())[:30].strip(
+        "-"
+    )
     run = Run(rid)
     repo = os.path.abspath(os.path.expanduser(spec.get("repo") or run.dir + "/work"))
     if spec.get("worktree"):
         wt = os.path.join(run.dir, "wt")
-        subprocess.run(["git", "-C", repo, "worktree", "add", "-q", "-b", spec.get("branch") or "handyhank/" + rid, wt,
-                        spec.get("base", "HEAD")], check=True)
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                repo,
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                spec.get("branch") or "handyhank/" + rid,
+                wt,
+                spec.get("base", "HEAD"),
+            ],
+            check=True,
+        )
     else:
         wt = repo
         os.makedirs(wt, exist_ok=True)
     spec["topics"] = spec.get("topics") or detect_topics(wt)
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt, capture_output=True, text=True).stdout.strip()
-    st = {"spec": spec, "wt": wt, "base_commit": base, "status": "running", "step": 0, "no_tool": 0, "since_progress": 0,
-          "seen": {}, "started": time.time(), "tokens": {"prompt": 0, "completion": 0, "requests": 0},
-          "messages": [{"role": "system", "content": system_prompt(spec, wt, run.tmp)}, {"role": "user", "content": first_message(spec, wt)}]}
+    st = {
+        "spec": spec,
+        "wt": wt,
+        "base_commit": base,
+        "status": "running",
+        "step": 0,
+        "no_tool": 0,
+        "since_progress": 0,
+        "seen": {},
+        "started": time.time(),
+        "tokens": {"prompt": 0, "completion": 0, "requests": 0},
+        "messages": [
+            {"role": "system", "content": system_prompt(spec, wt, run.tmp)},
+            {"role": "user", "content": first_message(spec, wt)},
+        ],
+    }
     run.log("== START", rid, "topics", spec["topics"], "directory", wt)
     run.save(st)
     guarded(run, st)
@@ -51,7 +80,8 @@ def cmd_resume(rid, answer):
         sys.exit(f"task {rid} is not waiting for an answer (status: {st['status']})")
     head = "SEARCH RESULTS (done by the foreman):\n" if st.get("question_kind") == "search" else "FOREMAN ANSWER:\n"
     st["messages"].append({"role": "tool", "tool_call_id": st.pop("pending_call", ""), "content": head + answer})
-    st["status"] = "running"; st["since_progress"] = 0
+    st["status"] = "running"
+    st["since_progress"] = 0
     for k in ("question", "question_kind"):
         st.pop(k, None)
     run.log("== RESUME with foreman answer")
@@ -95,22 +125,35 @@ def guarded(run, st):
     try:
         loop(run, st)
     except Exception as e:
-        st["status"] = "failed"; st["reason"] = f"{type(e).__name__}: {e}"; run.save(st)
+        st["status"] = "failed"
+        st["reason"] = f"{type(e).__name__}: {e}"
+        run.save(st)
     finish_and_exit(run, st)
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="hank", description="Handy Hank — a local LLM does the work, the foreman designs and inspects.")
+    ap = argparse.ArgumentParser(
+        prog="hank", description="Handy Hank — a local LLM does the work, the foreman designs and inspects."
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("run", help="start a task (prints the report at the end)"); p.add_argument("spec")
+    p = sub.add_parser("run", help="start a task (prints the report at the end)")
+    p.add_argument("spec")
     p = sub.add_parser("resume", help="resume a task paused on a question to the foreman")
-    p.add_argument("id"); p.add_argument("--answer-file", metavar="FILE"); p.add_argument("answer", nargs="?")
-    p = sub.add_parser("report", help="reprint the report"); p.add_argument("id")
+    p.add_argument("id")
+    p.add_argument("--answer-file", metavar="FILE")
+    p.add_argument("answer", nargs="?")
+    p = sub.add_parser("report", help="reprint the report")
+    p.add_argument("id")
     sub.add_parser("list", help="list tasks")
-    p = sub.add_parser("lesson", help="add a lesson (general, angular, java, node, python, ...)"); p.add_argument("topic"); p.add_argument("text", nargs="+")
+    p = sub.add_parser("lesson", help="add a lesson (general, angular, java, node, python, ...)")
+    p.add_argument("topic")
+    p.add_argument("text", nargs="+")
     sub.add_parser("cost", help="foreman-side cost ledger (TODO)")
     sub.add_parser("mcp", help="MCP stdio server (TODO)")
-    p = sub.add_parser("init", help="install the skill for an agent (TODO)"); p.add_argument("--agent"); p.add_argument("--scope"); p.add_argument("--write", action="store_true")
+    p = sub.add_parser("init", help="install the skill for an agent (TODO)")
+    p.add_argument("--agent")
+    p.add_argument("--scope")
+    p.add_argument("--write", action="store_true")
     a = ap.parse_args()
     if a.cmd == "run":
         cmd_run(a.spec)

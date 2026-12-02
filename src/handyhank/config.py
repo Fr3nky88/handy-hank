@@ -1,4 +1,5 @@
 """Configuration loading: package defaults + ~/.config/handyhank/config.yml overrides."""
+
 import os
 from pathlib import Path
 

@@ -3,6 +3,7 @@
 Whole filesystem read-only; writable: project, run tmp (mounted as /tmp) and package caches;
 credentials hidden; docker socket masked unless allow_docker is set in the spec.
 """
+
 import os
 
 from .config import CFG
@@ -41,7 +42,9 @@ def build_argv(command, wt, tmp, extra_rw=(), env=None, allow_docker=False, extr
         if os.path.isfile(p):
             a += ["--ro-bind", "/dev/null", p]
     if not allow_docker:
-        for sock in sorted({os.path.realpath(x) for x in ("/run/docker.sock", "/var/run/docker.sock") if os.path.exists(x)}):
+        for sock in sorted(
+            {os.path.realpath(x) for x in ("/run/docker.sock", "/var/run/docker.sock") if os.path.exists(x)}
+        ):
             a += ["--ro-bind", "/dev/null", sock]
     a += ["--unshare-pid", "--die-with-parent", "--chdir", wt, "--setenv", "TMPDIR", "/tmp"]
     for k, v in {**(env or {}), **(extra_env or {})}.items():
