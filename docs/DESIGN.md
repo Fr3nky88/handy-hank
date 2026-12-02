@@ -36,14 +36,34 @@ Same kinds of tools a frontier coding agent has, nothing domain-specific (domain
 | `update_plan` | the model's own checklist, re-shown every 8 steps |
 | `run_checks`, `ask_foreman`, `finish` | see above |
 
-## Sandbox (Linux, bubblewrap)
+## Sandbox: every operating system
 
-Whole filesystem read-only; writable: project, run tmp (mounted as `/tmp`), package caches (`~/.npm`, `~/.m2`,
-`~/.cache`, `~/.gradle`, `~/.cargo/registry`) and `writable_dirs` from the spec. Hidden: `~/.ssh`, `~/.gnupg`,
-`~/.aws`, `~/.kube`, `~/.docker`, `~/.config/gh`, keyrings, `~/.git-credentials`, `~/.netrc`,
-`~/.claude/.credentials.json`. Docker socket masked unless `allow_docker: true`. Network open. With no keys, the model
-cannot push or ssh anywhere. `sandbox: false` in config disables it (not recommended). On non-Linux the sandbox is
-unavailable and Hank refuses to run unless `sandbox: false` is set explicitly.
+The local model runs commands without a human approving each step, so the worst case must stay small: a mistake or a
+prompt injection can only touch the project. Policy, on every OS: whole filesystem read-only except the project, the run
+tmp, package caches and `writable_dirs`; **home hidden except the project and caches**; credentials never visible;
+Docker blocked unless `allow_docker: true`; optional network allowlist (`network: [registry.npmjs.org, ...]`).
+
+Backends (`sandbox: auto | srt | bwrap | container | off`, default `auto`):
+
+| OS | preferred | fallback |
+|---|---|---|
+| Linux | `srt` (Anthropic sandbox-runtime: bubblewrap + network proxy) | built-in bubblewrap backend (no dependency) |
+| macOS | `srt` (Seatbelt, built into macOS) | built-in Seatbelt profile via `sandbox-exec` |
+| Windows | `srt` (alpha: dedicated local account) | `container` (Docker/Podman with the project mounted) or WSL2 |
+
+`off` is allowed only when set explicitly in the user config, and every report then says "UNSANDBOXED".
+
+## Portability
+
+- Shell tool: `bash` on Linux/macOS; on Windows Git Bash when present, otherwise `powershell` (the tool description
+  tells the model which shell it is).
+- `grep`/`glob` implemented in Python (no external binaries); paths via `pathlib`.
+- Config, lessons, runs and history in the OS-standard places (`platformdirs`): `~/.config` / `~/.local/share` on Linux,
+  `~/Library/Application Support` on macOS, `%APPDATA%` / `%LOCALAPPDATA%` on Windows.
+- Secret locations per OS (SSH/GPG keys, cloud CLIs, gh, git credentials, macOS Keychains, Windows Credential Manager
+  files) in one table.
+- Browser tool and smoke check find Chrome/Chromium/Edge on each OS.
+- CI runs the test suite on ubuntu-latest, macos-latest and windows-latest.
 
 ## Small or large workers: model profiles
 
@@ -136,7 +156,7 @@ src/handyhank/
   cli.py        # argparse CLI: run, resume, report, list, lesson, verdict, stats, cost, mcp, init
   history.py    # track record, report card and adaptive autonomy
   config.py     # config loading: package defaults + ~/.config/handyhank/config.yml
-  sandbox.py    # bubblewrap argv builder
+  sandbox/      # backends: srt, bwrap, seatbelt, container, off
   tools.py      # tool implementations + JSON schemas
   agent.py      # loop, segments/checkpoints, pause/resume, checks gate
   report.py     # report rendering
@@ -147,5 +167,5 @@ src/handyhank/
   lib/browser.cjs, checks/web_smoke.py, lessons/*.md
 ```
 
-Dependencies: Python ≥ 3.10, PyYAML. Optional: Pillow (image downscaling), Node + playwright-core (browser tool),
-bubblewrap (sandbox).
+Dependencies: Python ≥ 3.10, PyYAML, platformdirs. Optional: Pillow (image downscaling), Node + playwright-core (browser tool),
+a sandbox backend (srt on any OS, or bubblewrap on Linux, Seatbelt on macOS, Docker/Podman).
