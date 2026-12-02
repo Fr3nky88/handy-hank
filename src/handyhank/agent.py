@@ -1,5 +1,6 @@
 """The agent loop: one Agent per run, tools by name, pause/finish via exceptions, state saved after every step."""
 
+import functools
 import json
 import subprocess
 import time
@@ -13,7 +14,10 @@ from .tools import Toolbox, run_checks
 
 EXPLORE = {"read_file", "glob", "grep", "web_fetch", "web_search", "view_image"}  # read-only: count towards the block
 NEUTRAL = {"bash_output", "update_plan"}  # neither exploring nor progress
+NO_TOOL = "You did not call any tool. Call the right tool for the next step (or finish)."
+PAUSED = "Not executed: paused."
 MAX_NO_TOOL = 15
+TOKENS_PER_CHAR = 0.3  # first guess; replaced by the ratio the server reports after each request
 
 
 def head_commit(wt: str) -> str:
@@ -41,12 +45,30 @@ def answer_pause(st: dict, answer: str) -> None:
     st.update(status="running", since_progress=0)
 
 
+@functools.cache
+def context_window() -> int:
+    """Tokens the model is loaded with: `context` in the config, else LM Studio's REST API, else 32k."""
+    if CFG.get("context"):
+        return int(CFG["context"])
+    url = CFG["url"].split("/v1/")[0] + "/api/v0/models/" + CFG["model"]
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            return int(json.load(r)["loaded_context_length"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 32_768
+
+
+def reply_room() -> int:
+    """Tokens kept free for the reply: `max_tokens`, at most a quarter of the context."""
+    return min(int(CFG.get("max_tokens", 24000)), context_window() // 4)
+
+
+def size(messages: list) -> int:
+    return sum(len(m["content"]) if isinstance(m["content"], str) else 3000 for m in messages)
+
+
 def llm(messages: list, tools: list) -> dict:
-    body = {
-        "model": CFG["model"],
-        "temperature": CFG.get("temperature", 0.2),
-        "max_tokens": CFG.get("max_tokens", 24000),
-    }
+    body = {"model": CFG["model"], "temperature": CFG.get("temperature", 0.2), "max_tokens": reply_room()}
     req = urllib.request.Request(
         CFG["url"],
         json.dumps({**body, "messages": messages, "tools": tools}).encode(),
@@ -56,14 +78,20 @@ def llm(messages: list, tools: list) -> dict:
         return json.load(r)
 
 
-def compact(messages: list, limit: int = 150_000) -> None:
-    """Keep the conversation small: only the latest image survives, then old tool results are shortened."""
+def compact(messages: list, limit: int = 150_000, target: float = 0.6) -> None:
+    """Keep the conversation small: only the latest image survives, then old tool results are shortened.
+
+    Over the limit, shrink to target * limit in one pass, so old messages change rarely and the server's prompt
+    cache stays valid for many steps (shrinking just below the limit would rewrite history on every step).
+    """
     images = [m for m in messages if isinstance(m["content"], list)]
     for m in images[:-1]:
         m["content"] = " ".join(p.get("text", "") for p in m["content"] if p["type"] == "text") + " [old image removed]"
-    total = sum(len(m["content"]) if isinstance(m["content"], str) else 3000 for m in messages)
+    total = size(messages)
+    if total <= limit:
+        return
     for m in messages[2:-8]:
-        if total <= limit:
+        if total <= limit * target:
             break
         if m["role"] in ("user", "tool") and isinstance(m["content"], str) and len(m["content"]) > 600:
             total -= len(m["content"]) - 400
@@ -143,18 +171,19 @@ class Agent:
         if st.get("plan") and st["step"] % 8 == 0:
             note += "\nYOUR PLAN:\n" + st["plan"]
         if 10 <= st["since_progress"] < self.max_explore:
-            note += (
-                f"\nWARNING: {st['since_progress']} read-only steps in a row; at {self.max_explore} reading is blocked."
-            )
+            note += f"\nWARNING: {st['since_progress']} read-only steps in a row; reading blocks at {self.max_explore}."
         return note
 
     def turn(self) -> None:
         """One model request and the tool calls it asks for."""
         st, msgs = self.st, self.st["messages"]
-        compact(msgs)
-        t0 = time.time()
+        budget = context_window() - reply_room()  # tokens for the prompt; compact near 90% of it
+        compact(msgs, int(budget * 0.9 / st.get("tokens_per_char", TOKENS_PER_CHAR)))
+        chars, t0 = size(msgs), time.time()
         reply = llm(msgs, self.schemas)
         usage = reply.get("usage") or {}
+        if usage.get("prompt_tokens"):
+            st["tokens_per_char"] = usage["prompt_tokens"] / max(chars, 1)
         st["tokens"]["prompt"] += usage.get("prompt_tokens", 0)
         st["tokens"]["completion"] += usage.get("completion_tokens", 0)
         st["tokens"]["requests"] += 1
@@ -166,12 +195,7 @@ class Agent:
         if not calls:
             st["no_tool"] += 1
             self.run.log(f"[no tool {st['no_tool']}] {(message.get('content') or '')[:200]!r}")
-            msgs.append(
-                {
-                    "role": "user",
-                    "content": "You did not call any tool. Call the right tool for the next step (or finish).",
-                }
-            )
+            msgs.append({"role": "user", "content": NO_TOOL})
             return
         for i, call in enumerate(calls):
             st["step"] += 1
@@ -180,9 +204,8 @@ class Agent:
                 args = json.loads(call["function"].get("arguments") or "{}")
             except json.JSONDecodeError as e:
                 name, args = f"invalid_arguments({e})", {}
-            self.run.log(
-                f"[{st['step']}] {round(time.time() - t0)}s {name} {json.dumps(args, ensure_ascii=False)[:300]}"
-            )
+            args_s = json.dumps(args, ensure_ascii=False)[:300]
+            self.run.log(f"[{st['step']}] {round(time.time() - t0)}s {name} {args_s}")
             try:
                 result = self.call(name, args)
             except Pause as p:
@@ -190,9 +213,7 @@ class Agent:
                     status="needs_input", question=p.question, question_kind=p.kind, pending_call=call.get("id", "")
                 )
                 for other in calls[i + 1 :]:
-                    msgs.append(
-                        {"role": "tool", "tool_call_id": other.get("id", ""), "content": "Not executed: paused."}
-                    )
+                    msgs.append({"role": "tool", "tool_call_id": other.get("id", ""), "content": PAUSED})
                 return
             except Finished as f:
                 st.update(status="done", summary=f.summary, checks=f.checks)

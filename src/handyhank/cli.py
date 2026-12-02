@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import yaml
 
@@ -24,7 +25,7 @@ EXIT = {"done": 0, "needs_input": 3, "max_steps": 4}
 
 
 def cmd_run(a):
-    spec = yaml.safe_load(open(a.spec))
+    spec = yaml.safe_load(Path(a.spec).read_text())
     rid = time.strftime("%Y%m%d-%H%M%S-") + re.sub(r"[^a-z0-9]+", "-", spec.get("title", "task").lower())[:30].strip(
         "-"
     )
@@ -32,21 +33,9 @@ def cmd_run(a):
     repo = os.path.abspath(os.path.expanduser(spec.get("repo") or run.dir + "/work"))
     if spec.get("worktree"):
         wt = os.path.join(run.dir, "wt")
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                repo,
-                "worktree",
-                "add",
-                "-q",
-                "-b",
-                spec.get("branch") or "handyhank/" + rid,
-                wt,
-                spec.get("base", "HEAD"),
-            ],
-            check=True,
-        )
+        branch = spec.get("branch") or "handyhank/" + rid
+        argv = ["git", "-C", repo, "worktree", "add", "-q", "-b", branch, wt, spec.get("base", "HEAD")]
+        subprocess.run(argv, check=True)
     else:
         wt = repo
         os.makedirs(wt, exist_ok=True)
@@ -62,7 +51,7 @@ def cmd_resume(a):
     st = run.load()
     if st["status"] != "needs_input":
         sys.exit(f"task {a.id} is not waiting for an answer (status: {st['status']})")
-    answer = open(a.answer_file).read() if a.answer_file else (a.answer or "")
+    answer = Path(a.answer_file).read_text() if a.answer_file else (a.answer or "")
     if not answer and not a.answer_file:
         sys.exit("hank resume: provide --answer-file FILE or an answer argument")
     answer_pause(st, answer)
@@ -78,7 +67,7 @@ def cmd_report(a):
 def cmd_list(a):
     for d in sorted(os.listdir(RUNS_DIR)) if os.path.isdir(RUNS_DIR) else []:
         try:
-            st = json.load(open(os.path.join(RUNS_DIR, d, "state.json")))
+            st = json.loads(Path(RUNS_DIR, d, "state.json").read_text())
             print(f"{d}  {st['status']:12} steps={st['step']:3}  {st['spec'].get('title', '')}")
         except (OSError, ValueError):
             pass

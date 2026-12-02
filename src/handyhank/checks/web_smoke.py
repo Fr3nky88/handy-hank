@@ -86,7 +86,8 @@ const { chromium } = require('playwright-core');
   const p = await b.newPage(); const out = { console: [], text: '' };
   p.on('console', m => out.console.push(m.type().toUpperCase() + ': ' + m.text()));
   p.on('pageerror', e => out.console.push('ERROR: uncaught ' + e.message));
-  await p.goto(process.argv[2], { waitUntil: 'networkidle', timeout: 60000 }).catch(e => out.console.push('ERROR: goto ' + e.message));
+  await p.goto(process.argv[2], { waitUntil: 'networkidle', timeout: 60000 })
+    .catch(e => out.console.push('ERROR: goto ' + e.message));
   await p.waitForTimeout(1500);
   out.text = await p.evaluate(() => document.documentElement.outerHTML);
   await b.close(); process.stdout.write(JSON.stringify(out));
@@ -98,7 +99,7 @@ const { chromium } = require('playwright-core');
         console, dom = res["console"], res["text"]
     except ValueError:
         console = ["ERROR: playwright failed: " + (r.stderr or r.stdout)[-500:]]
-    errors = [l for l in console if l.startswith("ERROR") and not any(re.search(i, l) for i in a.ignore)]
+    errors = [line for line in console if line.startswith("ERROR") and not any(re.search(i, line) for i in a.ignore)]
 else:
     if not chrome:
         sys.exit("Chrome/Chromium not found")
@@ -124,12 +125,12 @@ else:
     finally:
         shutil.rmtree(prof, ignore_errors=True)
     dom = r.stdout
-    console = [l for l in r.stderr.splitlines() if "CONSOLE" in l]
+    console = [line for line in r.stderr.splitlines() if "CONSOLE" in line]
     errors = [
-        l
-        for l in console
-        if re.search(r"error|uncaught|failed|exception", l, re.IGNORECASE)
-        and not any(re.search(i, l) for i in a.ignore)
+        line
+        for line in console
+        if re.search(r"error|uncaught|failed|exception", line, re.IGNORECASE)
+        and not any(re.search(i, line) for i in a.ignore)
     ]
 srv.shutdown()
 missing = [e for e in a.expect if e not in dom]

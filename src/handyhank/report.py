@@ -1,13 +1,16 @@
 """Report rendering (markdown)."""
 
-import os
 import subprocess
 import time
+from pathlib import Path
 
 
 def report(run, st):
     wt = st["wt"]
-    git = lambda *c: subprocess.run(["git", *c], cwd=wt, capture_output=True, text=True).stdout
+
+    def git(*c):
+        return subprocess.run(["git", *c], cwd=wt, capture_output=True, text=True).stdout
+
     stat = git("diff", "--stat", st.get("base_commit", "HEAD")) if st.get("base_commit") else ""
     untracked = git("ls-files", "--others", "--exclude-standard")
     tk = st["tokens"]
@@ -31,5 +34,5 @@ def report(run, st):
         )
         lines += ["", f"## {kind}", st["question"], f"\nAnswer with: hank resume {run.id} --answer-file <file>"]
     txt = "\n".join(lines)
-    open(os.path.join(run.dir, "report.md"), "w").write(txt)
+    Path(run.dir, "report.md").write_text(txt)
     return txt

@@ -1,4 +1,7 @@
-"""Configuration loading: package defaults + user config overrides (HANDYHANK_CONFIG or ~/.config/handyhank/config.yml)."""
+"""Configuration loading: package defaults + user config overrides.
+
+User config comes from HANDYHANK_CONFIG or ~/.config/handyhank/config.yml.
+"""
 
 import os
 from pathlib import Path

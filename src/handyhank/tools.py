@@ -1,6 +1,7 @@
 """Tool implementations for the local model (plain @tool methods; schemas are generated from signatures)."""
 
 import base64
+import contextlib
 import glob
 import html
 import io
@@ -12,6 +13,7 @@ import subprocess
 import time
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Annotated
 
 from . import sandbox as sb
@@ -21,10 +23,15 @@ from .util import cut, tail
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) handyhank/1.0"
 HOME = os.path.expanduser("~")
+CHROMES = ("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser")
+
+
+def task_env(extra=None):
+    return dict(os.environ, CI="true", NG_CLI_ANALYTICS="false", **(extra or {}))
 
 
 def find_playwright():
-    """Path to the playwright-core package directory: env var first, then node resolution, then the npx cache as last resort."""
+    """Path to the playwright-core package directory (env var, then node resolution, then the npx cache)."""
     env = os.environ.get("HANDYHANK_PLAYWRIGHT_CORE")
     if env and os.path.isdir(env):
         return env
@@ -43,6 +50,10 @@ def find_playwright():
         pass
     pw = sorted(glob.glob(os.path.join(HOME, ".npm/_npx/*/node_modules/playwright-core")), key=os.path.getmtime)
     return pw[-1] if pw else None
+
+
+def format_results(items):
+    return "\n".join(f"- {t}\n  {u}\n  {s[:200]}" for t, u, s in items) or "(no results)"
 
 
 class Toolbox:
@@ -84,18 +95,16 @@ class Toolbox:
 
     def stop_all(self):
         for n in list(self.bg):
-            try:
+            with contextlib.suppress(Exception):
                 self.kill_process(n)
-            except Exception:
-                pass
 
     def image_message(self, path):
         if path.startswith("/tmp/"):  # /tmp in the sandbox = run tmp
             path = os.path.join(self.run.tmp, path[5:])
         p = self.path(path)
         self.check_read(p)
-        data, mime = open(p, "rb").read(), "image/png" if p.lower().endswith(".png") else "image/jpeg"
-        try:
+        data, mime = Path(p).read_bytes(), "image/png" if p.lower().endswith(".png") else "image/jpeg"
+        with contextlib.suppress(Exception):
             from PIL import Image
 
             im = Image.open(io.BytesIO(data)).convert("RGB")
@@ -103,8 +112,6 @@ class Toolbox:
             buf = io.BytesIO()
             im.save(buf, "JPEG", quality=85)
             data, mime = buf.getvalue(), "image/jpeg"
-        except Exception:
-            pass
         url = f"data:{mime};base64," + base64.b64encode(data).decode()
         return {
             "role": "user",
@@ -114,18 +121,20 @@ class Toolbox:
             ],
         }
 
-    # --- terminal in the sandbox (bubblewrap): everything read-only except project, run tmp and package caches; credentials hidden
+    # --- terminal in the sandbox (bubblewrap): read-only except project, run tmp and package caches; no credentials
     @tool
     def bash(
         self, command: Annotated[str, "command"], timeout: Annotated[int, "seconds, default 600, max 1800"] = 600
     ) -> str:
-        """Run a bash command in the project directory (build, test, git read-only, npm, mvn, python, curl, etc.). The system is read-only except the project, /tmp and package caches; no credentials."""
+        """Run a bash command in the project directory (build, test, git read-only, npm, mvn, python, curl, etc.).
+
+        The system is read-only except the project, /tmp and package caches; no credentials.
+        """
         timeout = min(int(timeout or 600), 1800)
-        env = dict(os.environ, CI="true", NG_CLI_ANALYTICS="false", **self.env)
+        env = task_env(self.env)
+        argv = self._argv(command)
         try:
-            r = subprocess.run(
-                self._argv(command), capture_output=True, text=True, timeout=timeout, env=env, cwd=self.wt
-            )
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env, cwd=self.wt)
             out, rc = r.stdout + r.stderr, r.returncode
         except subprocess.TimeoutExpired as e:
             out, rc = (
@@ -144,11 +153,14 @@ class Toolbox:
         command: Annotated[str, "command"],
         wait: Annotated[int, "seconds to wait before returning the initial output, default 5"] = 5,
     ) -> str:
-        """Start a command that keeps running (dev server, watcher, services for tests). Returns an id; read the output with bash_output. Lives until the task ends."""
+        """Start a command that keeps running (dev server, watcher, services for tests).
+
+        Returns an id; read the output with bash_output. Lives until the task ends.
+        """
         n = len(self.bg) + 1
         logp = os.path.join(self.run.tmp, f"bg-{n}.log")
-        f = open(logp, "w")
-        env = dict(os.environ, CI="true", NG_CLI_ANALYTICS="false", **self.env)
+        f = open(logp, "w")  # noqa: SIM115
+        env = task_env(self.env)
         p = subprocess.Popen(self._argv(command), stdout=f, stderr=subprocess.STDOUT, cwd=self.wt, env=env)
         self.bg[n] = {"p": p, "log": logp, "pos": 0}
         time.sleep(min(int(wait or 5), 120))
@@ -192,33 +204,26 @@ class Toolbox:
         url: Annotated[str, "URL"],
         actions: Annotated[
             list[dict] | None,
-            "actions in order. action: click|fill|press|select|goto|wait|wait_for; selector: Playwright selector (CSS, 'text=Login', 'role=button[name=\"Login\"]', 'input[name=username]'); text: text/key/URL; ms: milliseconds",
+            "actions in order. action: click|fill|press|select|goto|wait|wait_for; selector: Playwright selector "
+            "(CSS, 'text=Login', 'role=button[name=\"Login\"]', 'input[name=username]'); text: text/key/URL; "
+            "ms: milliseconds",
         ] = None,
         screenshot: Annotated[bool, "save a screenshot for the foreman"] = False,
     ) -> str:
-        """Open a page in a real browser (headless Chrome), run actions in sequence and return the accessibility tree of the page, the succeeded/failed actions and console/network errors. To try web apps."""
+        """Open a page in a real browser (headless Chrome) to try web apps, and run actions in sequence.
+
+        Returns the accessibility tree of the page, the succeeded/failed actions and console/network errors.
+        """
         pw = find_playwright()
         if not pw:
             return "ERROR: playwright-core is not available on this machine"
         req = {"url": url, "actions": actions or []}
         if screenshot:
             req["screenshot"] = f"/tmp/screenshot-{int(time.time())}.png"
-        chrome = next(
-            (
-                c
-                for c in ("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser")
-                if os.path.exists(c)
-            ),
-            "",
-        )
+        chrome = next((c for c in CHROMES if os.path.exists(c)), "")
         cmd = "node " + shlex.quote(os.path.join(PKG_DIR, "lib", "browser.cjs")) + " " + shlex.quote(json.dumps(req))
-        r = subprocess.run(
-            self._argv(cmd, {"NODE_PATH": os.path.dirname(pw), "CHROME": chrome}),
-            capture_output=True,
-            text=True,
-            timeout=240,
-            cwd=self.wt,
-        )
+        argv = self._argv(cmd, {"NODE_PATH": os.path.dirname(pw), "CHROME": chrome})
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=240, cwd=self.wt)
         try:
             o = json.loads(r.stdout)
         except ValueError:
@@ -245,12 +250,12 @@ class Toolbox:
         """Read a file (numbered lines). Relative paths are relative to the project or absolute."""
         p = self.path(path)
         self.check_read(p)
-        lines = open(p, encoding="utf-8", errors="replace").read().splitlines()
+        lines = Path(p).read_text(encoding="utf-8", errors="replace").splitlines()
         start = int(offset or 1)
         end = min(len(lines), start + int(limit or 400) - 1)
         return cut(
             f"{path} (lines {start}-{end} of {len(lines)})\n"
-            + "\n".join(f"{i}: {l}" for i, l in enumerate(lines[start - 1 : end], start)),
+            + "\n".join(f"{i}: {line}" for i, line in enumerate(lines[start - 1 : end], start)),
             24000,
         )
 
@@ -260,7 +265,7 @@ class Toolbox:
         p = self.path(path)
         self.check_write(p)
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        open(p, "w", encoding="utf-8").write(content)
+        Path(p).write_text(content, encoding="utf-8")
         return f"OK: wrote {path} ({len(content)} characters)"
 
     @tool
@@ -274,11 +279,14 @@ class Toolbox:
         """Replace an exact text in a file (preferred way to edit existing files)."""
         p = self.path(path)
         self.check_write(p)
-        txt = open(p, encoding="utf-8").read()
+        txt = Path(p).read_text(encoding="utf-8")
         n = txt.count(old)
         if n == 0 or (n > 1 and not replace_all):
-            return f"ERROR: the text 'old' appears {n} times in {path} (needs exactly 1, or replace_all=true). Re-read the file."
-        open(p, "w", encoding="utf-8").write(txt.replace(old, new) if replace_all else txt.replace(old, new, 1))
+            return (
+                f"ERROR: the text 'old' appears {n} times in {path} "
+                "(needs exactly 1, or replace_all=true). Re-read the file."
+            )
+        Path(p).write_text(txt.replace(old, new) if replace_all else txt.replace(old, new, 1), encoding="utf-8")
         return f"OK: edited {path} ({n if replace_all else 1} replacement(s))"
 
     @tool
@@ -342,40 +350,26 @@ class Toolbox:
             url = ws["url"].rstrip("/") + "/search?" + urllib.parse.urlencode({"q": query, "format": "json"})
             with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=30) as r:
                 res = json.load(r).get("results", [])[:10]
-            return (
-                "\n".join(f"- {x.get('title')}\n  {x.get('url')}\n  {(x.get('content') or '')[:200]}" for x in res)
-                or "(no results)"
-            )
+            return format_results([(x.get("title"), x.get("url"), (x.get("content") or "")) for x in res])
         if kind == "brave":
             url = "https://api.search.brave.com/res/v1/web/search?" + urllib.parse.urlencode({"q": query, "count": 10})
-            key = open(os.path.expanduser(ws["key_file"])).read().strip()
+            key = Path(ws["key_file"]).expanduser().read_text().strip()
             req = urllib.request.Request(url, headers={"Accept": "application/json", "X-Subscription-Token": key})
             with urllib.request.urlopen(req, timeout=30) as r:
                 res = json.load(r).get("web", {}).get("results", [])[:10]
-            return (
-                "\n".join(
-                    f"- {x.get('title')}\n  {x.get('url')}\n  {re.sub('<[^>]+>', '', x.get('description') or '')[:200]}"
-                    for x in res
-                )
-                or "(no results)"
+            return format_results(
+                [(x.get("title"), x.get("url"), re.sub("<[^>]+>", "", x.get("description") or "")) for x in res]
             )
         raise Pause("Web search requested: " + query, "search")
 
 
 def run_checks(spec, wt):
     res, ok = [], True
+    opts = dict(shell=True, cwd=wt, capture_output=True, text=True, env=task_env())
     for c in spec.get("checks", []):
         t = time.time()
         try:
-            r = subprocess.run(
-                c["cmd"],
-                shell=True,
-                cwd=wt,
-                capture_output=True,
-                text=True,
-                timeout=int(c.get("timeout", 1500)),
-                env=dict(os.environ, CI="true", NG_CLI_ANALYTICS="false"),
-            )
+            r = subprocess.run(c["cmd"], timeout=int(c.get("timeout", 1500)), **opts)
             out, rc = (r.stdout + r.stderr).replace(wt + "/", ""), r.returncode
         except subprocess.TimeoutExpired:
             out, rc = "timeout", "timeout"
@@ -384,6 +378,8 @@ def run_checks(spec, wt):
         if good:
             res.append(f"[{c['name']}] OK ({round(time.time() - t)}s)")
         else:
-            errs = [l for l in out.splitlines() if re.search(r"error|Error|ERROR|FAIL|Undefined|Exception", l)][:60]
+            errs = [
+                line for line in out.splitlines() if re.search(r"error|Error|ERROR|FAIL|Undefined|Exception", line)
+            ][:60]
             res.append(f"[{c['name']}] FAILED rc={rc}\n" + "\n".join(errs) + "\n--- last lines:\n" + tail(out, 25))
     return ok, cut("\n\n".join(res) or "(no checks defined)", 12000)
