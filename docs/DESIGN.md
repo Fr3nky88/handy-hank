@@ -142,7 +142,36 @@ The user-facing surface stays tiny: install, point Hank at a model, use it. Hist
 Small local models lose track on long tasks and context windows are small (e.g. 64k). Hank works in **segments**:
 when a segment reaches the profile's segment length or the conversation reaches a fraction of the model's context, Hank asks the model
 (one call, no tools) for a **progress summary** (done, current state, remaining, open problems, key facts learned),
-then restarts the conversation from `[system, task, summary, current plan]`. A run ends at `max_steps` total.
+then restarts the conversation from `[system, task, summary, current plan]`.
+
+**Runs should not fail.** A run ends as `done` or as a resumable pause (`needs_input` with a summary and a question for
+the foreman); `hank resume` continues it. Step budget, stalls and transient server errors (after retries with backoff)
+all become pauses. `failed` is left for what cannot be resumed (a broken spec, a missing repo).
+
+**Dynamic budget instead of a fixed step limit.** The profile gives the initial budget (`max_steps`). When it runs out,
+the runner runs the checks once and compares them with the start of the segment (more checks passing, or fewer error
+lines; a check may give `metric: <regex>` with a number where lower is better). Improved → one more segment is granted;
+not improved → pause for the foreman. A hard cap (e.g. 4× the budget, plus a wall-clock limit) is only a safety net.
+
+**Stall detection**, modeled on OpenHands' StuckDetector (the idea, not its code); a flat step count cannot tell a
+stuck agent from a working one. Checked after every step on a ring of the last 6 steps since the last foreman answer,
+each step kept as `(action key, result key, error?)`; cheap, no help from the spec. Thresholds are OpenHands' defaults,
+configurable per profile:
+
+| pattern | rule |
+|---|---|
+| repeated action and result | the same action with the same result 4 times in a row |
+| repeated action and error | the same action failing 3 times in a row |
+| monologue | 3 identical replies without tool calls |
+| ping-pong | A-B-A-B-A-B over the last 6 steps, results included |
+| compaction loop | compaction cannot get the conversation under the budget (the recent messages alone are too big) |
+
+- *Same action*: tool name + arguments as sorted JSON. *Same result*: for `bash`, the command and the exit code (as
+  OpenHands does: output differs in pids and timings); for other tools, the result text with volatile parts removed
+  (numbers of seconds, pids, temp paths). *Error*: a result that starts with `ERROR` or a `bash` exit code other than 0.
+- On a stall OpenHands stops the agent with an error; Hank does not fail. First a message to the model naming the loop
+  ("you ran X three times with the same error: change approach, or ask the foreman"); if the stall continues, a
+  checkpoint (progress summary) and a pause for the foreman, who answers and resumes.
 
 ## Foreman-side cost ledger
 

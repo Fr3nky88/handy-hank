@@ -14,11 +14,14 @@ def report(run, st):
     stat = git("diff", "--stat", st.get("base_commit", "HEAD")) if st.get("base_commit") else ""
     untracked = git("ls-files", "--others", "--exclude-standard")
     tk = st["tokens"]
+    steps_line = f"steps: {st['step']} | minutes: {round((time.time() - st['started']) / 60, 1)}"
+    if st.get("model"):
+        steps_line += f" | model: {st['model']}"
+    steps_line += f" | local model: {tk['requests']} requests, {tk['prompt']} tokens read, {tk['completion']} generated"
     lines = [
         f"# handyhank {run.id}: {st['spec'].get('title', '')}",
         f"status: {st['status']}" + (f" ({st.get('reason')})" if st.get("reason") else ""),
-        f"steps: {st['step']} | minutes: {round((time.time() - st['started']) / 60, 1)} | local model: "
-        f"{tk['requests']} requests, {tk['prompt']} tokens read, {tk['completion']} generated",
+        steps_line,
         f"directory: {wt}",
     ]
     if st.get("summary"):

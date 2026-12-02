@@ -6,3 +6,18 @@ vision: false
 language: en
 web_search:
   backend: foreman
+
+# Several OpenAI-compatible endpoints (optional). The top level keeps working as a single "default" model;
+# with `models`, the spec's `model:` picks one and `default_model` is used when it does not say.
+# default_model: fast
+# models:
+#   fast:  # local small model
+#     url: http://localhost:1234/v1/chat/completions
+#     model: local-model
+#     profile: small            # guard-rails: small | medium | large (default: small)
+#   strong:  # remote large model, API key from the environment only
+#     url: https://api.example.com/v1/chat/completions
+#     model: big-model
+#     profile: large
+#     context_tokens: 131072    # skip the server probe when known
+#     api_key_env: API_KEY      # name of an environment variable, never a literal key

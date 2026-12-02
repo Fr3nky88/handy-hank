@@ -1,6 +1,5 @@
 """The agent loop: one Agent per run, tools by name, pause/finish via exceptions, state saved after every step."""
 
-import functools
 import json
 import subprocess
 import time
@@ -8,6 +7,7 @@ import urllib.request
 from typing import Annotated
 
 from .config import CFG
+from .models import context_window, headers, limits, reply_room, resolve
 from .prompts import first_message, system_prompt
 from .toolkit import Finished, Pause, schema, tool, tools_of
 from .tools import Toolbox, run_checks
@@ -45,36 +45,18 @@ def answer_pause(st: dict, answer: str) -> None:
     st.update(status="running", since_progress=0)
 
 
-@functools.cache
-def context_window() -> int:
-    """Tokens the model is loaded with: `context` in the config, else LM Studio's REST API, else 32k."""
-    if CFG.get("context"):
-        return int(CFG["context"])
-    url = CFG["url"].split("/v1/")[0] + "/api/v0/models/" + CFG["model"]
-    try:
-        with urllib.request.urlopen(url, timeout=10) as r:
-            return int(json.load(r)["loaded_context_length"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return 32_768
-
-
-def reply_room() -> int:
-    """Tokens kept free for the reply: `max_tokens`, at most a quarter of the context."""
-    return min(int(CFG.get("max_tokens", 24000)), context_window() // 4)
-
-
 def size(messages: list) -> int:
     return sum(len(m["content"]) if isinstance(m["content"], str) else 3000 for m in messages)
 
 
-def llm(messages: list, tools: list) -> dict:
-    body = {"model": CFG["model"], "temperature": CFG.get("temperature", 0.2), "max_tokens": reply_room()}
+def llm(m, messages: list, tools: list) -> dict:
+    body = {"model": m["model"], "temperature": m["temperature"], "max_tokens": reply_room(m)}
     req = urllib.request.Request(
-        CFG["url"],
+        m["url"],
         json.dumps({**body, "messages": messages, "tools": tools}).encode(),
-        {"Content-Type": "application/json"},
+        headers(m),
     )
-    with urllib.request.urlopen(req, timeout=CFG.get("timeout", 1800)) as r:
+    with urllib.request.urlopen(req, timeout=m["timeout"]) as r:
         return json.load(r)
 
 
@@ -102,13 +84,17 @@ class Agent:
     def __init__(self, run, st: dict):
         self.run, self.st, self.spec, self.wt = run, st, st["spec"], st["wt"]
         self.box = Toolbox(self.spec, self.wt, run)
+        self.model = resolve(CFG, self.spec.get("model"))
+        lim = limits(self.model, self.spec)
+        self.max_steps = int(lim["max_steps"])
+        self.max_explore = lim["max_explore"]
+        self.plan_every = int(lim["plan_every"])
         self.tools = tools_of(self.box, self)
-        if not CFG.get("vision"):
+        if not self.model["vision"]:
             self.tools.pop("view_image")
         self.schemas = [schema(f) for f in self.tools.values()]
         self.images: list = []
-        self.max_steps = int(self.spec.get("max_steps", 50))
-        self.max_explore = int(self.spec.get("max_explore", 15))
+        self.st["model"] = f"{self.model['name']} ({self.model['model']}, {self.model['profile']})"
 
     # --- control tools (the work tools live in Toolbox)
     @tool
@@ -144,7 +130,7 @@ class Agent:
 
     # --- loop
     def call(self, name: str, args: dict) -> str:
-        if name in EXPLORE and self.st["since_progress"] >= self.max_explore:
+        if self.max_explore is not None and name in EXPLORE and self.st["since_progress"] >= self.max_explore:
             return (
                 f"BLOCKED: {self.st['since_progress']} read-only steps in a row. Now act: edit a file, run a command "
                 "(build/test), or ask the foreman."
@@ -168,19 +154,21 @@ class Agent:
         note = f"\n\n[step {st['step']} of {self.max_steps}]"
         if st["seen"][key] > 1:
             note += f"\nWARNING: identical action already executed {st['seen'][key] - 1} time(s). Do not repeat it."
-        if st.get("plan") and st["step"] % 8 == 0:
+        if st.get("plan") and st["step"] % self.plan_every == 0:
             note += "\nYOUR PLAN:\n" + st["plan"]
-        if 10 <= st["since_progress"] < self.max_explore:
-            note += f"\nWARNING: {st['since_progress']} read-only steps in a row; reading blocks at {self.max_explore}."
+        if st["since_progress"] >= 10 and (self.max_explore is None or st["since_progress"] < self.max_explore):
+            text = "act now" if self.max_explore is None else f"reading blocks at {self.max_explore}"
+            note += f"\nWARNING: {st['since_progress']} read-only steps in a row; {text}."
         return note
 
     def turn(self) -> None:
         """One model request and the tool calls it asks for."""
         st, msgs = self.st, self.st["messages"]
-        budget = context_window() - reply_room()  # tokens for the prompt; compact near 90% of it
+        m = self.model
+        budget = context_window(m["url"], m["model"], m["context_tokens"]) - reply_room(m)  # compact near 90% of it
         compact(msgs, int(budget * 0.9 / st.get("tokens_per_char", TOKENS_PER_CHAR)))
         chars, t0 = size(msgs), time.time()
-        reply = llm(msgs, self.schemas)
+        reply = llm(self.model, msgs, self.schemas)
         usage = reply.get("usage") or {}
         if usage.get("prompt_tokens"):
             st["tokens_per_char"] = usage["prompt_tokens"] / max(chars, 1)
