@@ -74,6 +74,24 @@ max_parallel: 1               # concurrent runs; raise it for servers that batch
 - **The skill teaches the foreman to size tasks by profile:** small → mechanical tasks under ~50 steps, frequent
   questions; large → whole features, review at the end.
 
+## Trust that grows: track record and autonomy
+
+The foreman should learn over time what its worker is good at, like with a new colleague, without any extra setup:
+
+- **Starting point = model profile** (`small`/`medium`/`large`, guessed from the model size when the server reports it).
+- **Every run is recorded automatically** in `~/.local/share/handyhank/history.jsonl`: model, task `kind`
+  (`upgrade`, `bugfix`, `feature`, `refactor`, `tests`, `docs`, `other`; optional in the spec), outcome, steps, questions,
+  minutes, tokens.
+- **The foreman adds one line after review:** `hank verdict <run-id> good|fixed|redo "short note"` (`fixed` = the foreman
+  had to finish or correct the work).
+- **`hank stats`** prints a five-line report card per model: runs, verdicts, strengths and weaknesses by kind, and the
+  recommended task size. The skill tells the foreman to read it before sizing a task.
+- **Autonomy adapts by itself:** each model's effective limits (max steps, read-only block, segment length) start from
+  its profile and move one notch up after a streak of `good` verdicts on that kind, one notch down after `fixed`/`redo`.
+  No rules to configure by hand; `autonomy: fixed` in the config turns adaptation off.
+
+The user-facing surface stays tiny: install, point Hank at a model, use it. History and autonomy work behind the scenes.
+
 ## Long tasks: checkpoints
 
 Small local models lose track on long tasks and context windows are small (e.g. 64k). Hank works in **segments**:
@@ -115,7 +133,8 @@ Codex `~/.codex/sessions`); other agents can report their usage manually (`hank 
 
 ```
 src/handyhank/
-  cli.py        # argparse CLI: run, resume, report, list, lesson, cost, mcp, init
+  cli.py        # argparse CLI: run, resume, report, list, lesson, verdict, stats, cost, mcp, init
+  history.py    # track record, report card and adaptive autonomy
   config.py     # config loading: package defaults + ~/.config/handyhank/config.yml
   sandbox.py    # bubblewrap argv builder
   tools.py      # tool implementations + JSON schemas
