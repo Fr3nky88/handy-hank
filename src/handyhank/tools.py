@@ -26,8 +26,12 @@ HOME = os.path.expanduser("~")
 CHROMES = ("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser")
 
 
+HANK_ONLY_ENV = ("PYTHONPATH", "PYTHONHOME")  # Hank's own interpreter settings must not leak into the task
+
+
 def task_env(extra=None):
-    return dict(os.environ, CI="true", NG_CLI_ANALYTICS="false", **(extra or {}))
+    env = {k: v for k, v in os.environ.items() if k not in HANK_ONLY_ENV}
+    return dict(env, CI="true", NG_CLI_ANALYTICS="false", **(extra or {}))
 
 
 def find_playwright():

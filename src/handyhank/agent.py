@@ -1,6 +1,7 @@
 """The agent loop: one Agent per run, tools by name, pause/finish via exceptions, state saved after every step."""
 
 import json
+import os
 import subprocess
 import time
 import urllib.request
@@ -161,8 +162,22 @@ class Agent:
             note += f"\nWARNING: {st['since_progress']} read-only steps in a row; {text}."
         return note
 
+    def deliver_notes(self) -> None:
+        """Deliver pending foreman notes from the inbox to the conversation."""
+        msgs = self.st["messages"]
+        for name in sorted(os.listdir(self.run.inbox)):
+            if not name.endswith(".txt"):
+                continue
+            path = os.path.join(self.run.inbox, name)
+            with open(path) as f:
+                text = f.read()
+            msgs.append({"role": "user", "content": "FOREMAN NOTE (sent while you work):\n" + text})
+            self.run.event("note", text=text[:200])
+            os.remove(path)
+
     def turn(self) -> None:
         """One model request and the tool calls it asks for."""
+        self.deliver_notes()
         st, msgs = self.st, self.st["messages"]
         m = self.model
         budget = context_window(m["url"], m["model"], m["context_tokens"]) - reply_room(m)  # compact near 90% of it

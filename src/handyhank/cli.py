@@ -59,6 +59,23 @@ def cmd_resume(a):
     guarded(run, st)
 
 
+def cmd_say(a):
+    run = Run(a.id)
+    st = run.load()
+    if st["status"] not in ("running", "needs_input"):
+        sys.exit(f"task {a.id} is not running (status: {st['status']})")
+    if a.stop:
+        open(os.path.join(run.inbox, "stop"), "w").close()
+        return
+    text = a.text or ""
+    ns = time.time_ns()
+    tmp = os.path.join(run.inbox, f"{ns}.txt.tmp")
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, os.path.join(run.inbox, f"{ns}.txt"))
+    print(f"note queued for {a.id}")
+
+
 def cmd_report(a):
     run = Run(a.id)
     print(report(run, run.load()))
@@ -88,6 +105,7 @@ def finish_and_exit(run, st):
     if st["status"] == "done" and st["spec"].get("commit"):
         subprocess.run(["git", "add", "-A"], cwd=st["wt"])
         subprocess.run(["git", "commit", "-q", "-m", "handyhank: " + st["spec"].get("title", run.id)], cwd=st["wt"])
+    run.event("end", status=st["status"], reason=st.get("reason"))
     print(report(run, st))
     sys.exit(EXIT.get(st["status"], 1))
 
@@ -115,6 +133,11 @@ def main():
     p.add_argument("--answer-file", metavar="FILE")
     p.add_argument("answer", nargs="?")
     p.set_defaults(func=cmd_resume)
+    p = sub.add_parser("say", help="queue a note for a running task (or --stop to stop it)")
+    p.add_argument("id")
+    p.add_argument("text", nargs="?")
+    p.add_argument("--stop", action="store_true")
+    p.set_defaults(func=cmd_say)
     p = sub.add_parser("report", help="reprint the report")
     p.add_argument("id")
     p.set_defaults(func=cmd_report)
