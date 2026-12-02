@@ -53,6 +53,31 @@ Backends (`sandbox: auto | srt | bwrap | container | off`, default `auto`):
 
 `off` is allowed only when set explicitly in the user config, and every report then says "UNSANDBOXED".
 
+## Approvals: intercepting risky actions
+
+Orthogonal to the sandbox (same model as Codex's sandbox mode × approval policy):
+
+| setting | values |
+|---|---|
+| `sandbox` | `auto` (default) / backend name / `off` |
+| `approvals` | `auto` (default): rules + guard, ask only for risky actions / `ask`: ask for anything unusual / `never` |
+
+How `approvals: auto` works, before every `bash`/`bash_background` command and every write outside the project:
+
+1. **Rules** (fast, configurable lists): always-allow (build/test/package-manager commands inside the project),
+   ask (`git push`, `ssh`, `scp`, `sudo`, `docker`, `kubectl`, deletes outside the project, `curl`/`wget` sending data,
+   history rewrites), deny (`rm -rf /`, writing to shell profiles, reading credential files).
+2. **Guard** for commands no rule classifies: a separate, tool-less request to the worker model that sees only the
+   command and the task goal (never web or file content, to resist prompt injection) and answers safe/ask/deny.
+3. **Consent without blocking anyone**: "ask" pauses the run like a question (`needs_approval` in the report). The foreman
+   approves routine actions itself and escalates outward-facing ones (push, deploy, sending data) to the human.
+   `hank resume <id> --approve` / `--deny "reason"`.
+
+Interception catches mistakes, not determined attacks: a shell can do the same thing in many ways (`python -c`, a script
+written then run, package install hooks, base64-encoded commands). That is why the default is sandbox **and** approvals;
+`sandbox: off` + `approvals: auto` is "full power, guarded"; both off is allowed only explicitly and the report says
+"UNSANDBOXED, NO APPROVALS".
+
 ## Portability
 
 - Shell tool: `bash` on Linux/macOS; on Windows Git Bash when present, otherwise `powershell` (the tool description
