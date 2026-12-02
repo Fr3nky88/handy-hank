@@ -1,6 +1,7 @@
 """The agent loop: one Agent per run, tools by name, pause/finish via exceptions, state saved after every step."""
 
 import json
+import subprocess
 import time
 import urllib.request
 from typing import Annotated
@@ -15,10 +16,14 @@ NEUTRAL = {"bash_output", "update_plan"}  # neither exploring nor progress
 MAX_NO_TOOL = 15
 
 
+def head_commit(wt: str) -> str:
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt, capture_output=True, text=True).stdout.strip()
+
+
 def new_state(spec: dict, wt: str, run) -> dict:
     """Fresh run state: the task, counters and the first two messages."""
     return {
-        "spec": spec, "wt": wt, "status": "running", "started": time.time(),
+        "spec": spec, "wt": wt, "status": "running", "started": time.time(), "base_commit": head_commit(wt),
         "step": 0, "no_tool": 0, "since_progress": 0, "seen": {},
         "tokens": {"prompt": 0, "completion": 0, "requests": 0},
         "messages": [
