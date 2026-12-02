@@ -45,10 +45,39 @@ Whole filesystem read-only; writable: project, run tmp (mounted as `/tmp`), pack
 cannot push or ssh anywhere. `sandbox: false` in config disables it (not recommended). On non-Linux the sandbox is
 unavailable and Hank refuses to run unless `sandbox: false` is set explicitly.
 
+## Small or large workers: model profiles
+
+Hank must work as well with a 3-bit model on a 16 GB GPU as with a 120B model on a server. Many guard-rails exist only
+because small models need them (read-only streak block, frequent reminders, short segments, early compaction); for large
+models they become friction. So the worker's capability is configuration, not code:
+
+```yaml
+models:                       # one or more OpenAI-compatible endpoints; the spec picks one with `model: <name>`
+  fast:   {url: http://localhost:1234/v1/chat/completions, model: qwen-8b,  profile: small}
+  strong: {url: https://gpu-box.lan:8000/v1/chat/completions, model: big-120b, profile: large,
+           api_key_env: GPU_BOX_KEY, context_tokens: 131072}
+default_model: fast
+max_parallel: 1               # concurrent runs; raise it for servers that batch requests (vLLM, SGLang)
+```
+
+| knob | small | medium | large |
+|---|---|---|---|
+| default `max_steps` | 50 | 100 | 200 |
+| read-only streak before the block | 12 | 25 | off (warning only) |
+| plan reminder every | 8 steps | 15 steps | 30 steps |
+| segment length before a summary checkpoint | 30 steps | 60 steps | context-based only |
+
+- **Context budget** comes from the server when it reports it (LM Studio `/api/v0/models`, llama.cpp `/props`) or from
+  `context_tokens`; compaction and checkpoints are triggered at a fraction of it instead of a fixed size.
+- **"Local" means cheap and open, not necessarily on the same machine:** any OpenAI-compatible endpoint works (LM Studio,
+  llama.cpp, Ollama, vLLM, SGLang, a hosted open-model provider); API keys only via environment variables.
+- **The skill teaches the foreman to size tasks by profile:** small → mechanical tasks under ~50 steps, frequent
+  questions; large → whole features, review at the end.
+
 ## Long tasks: checkpoints
 
 Small local models lose track on long tasks and context windows are small (e.g. 64k). Hank works in **segments**:
-when a segment reaches `segment_steps` (default 30) or the conversation exceeds `context_chars`, Hank asks the model
+when a segment reaches the profile's segment length or the conversation reaches a fraction of the model's context, Hank asks the model
 (one call, no tools) for a **progress summary** (done, current state, remaining, open problems, key facts learned),
 then restarts the conversation from `[system, task, summary, current plan]`. A run ends at `max_steps` total.
 
