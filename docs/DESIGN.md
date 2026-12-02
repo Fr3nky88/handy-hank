@@ -2,7 +2,7 @@
 
 > Claude draws the plans. Hank does the work.
 
-Handy Hank lets a frontier model (Claude, via Claude Code) act as **architect, foreman and inspector** while a
+Handy Hank lets a frontier coding agent (Claude Code, Codex, Gemini CLI, Cursor, OpenCode...) act as **architect, foreman and inspector** while a
 **local LLM** (any OpenAI-compatible server: LM Studio, llama.cpp `llama-server`, Ollama, vLLM) does the actual work
 on your machine. The goal is to spend frontier-model tokens only on design, decisions and review, and let a local GPU
 do the legwork.
@@ -52,19 +52,35 @@ when a segment reaches `segment_steps` (default 30) or the conversation exceeds 
 (one call, no tools) for a **progress summary** (done, current state, remaining, open problems, key facts learned),
 then restarts the conversation from `[system, task, summary, current plan]`. A run ends at `max_steps` total.
 
-## Claude-side cost ledger
+## Foreman-side cost ledger
 
-`hank cost <run-id>` sums the token usage that Claude Code recorded in its session logs
-(`~/.claude/projects/**/*.jsonl`, assistant messages with `usage`) between the run start and now, and prints it next to
-the local model's usage. It is approximate (Claude may have done other work in the same window) but it makes
+`hank cost <run-id>` sums the token usage that the foreman agent recorded in its session logs
+(Claude Code `~/.claude/projects/**/*.jsonl`, Codex `~/.codex/sessions/**/*.jsonl`) between the run start and now, and prints it next to
+the local model's usage. It is approximate (the foreman may have done other work in the same window) but it makes
 "is delegating worth it?" a number instead of a guess.
 
-## Integration with Claude Code
+## Integrations: any coding agent
 
-- **Plugin** (`.claude-plugin/plugin.json` + `skills/handy-hank/SKILL.md`): teaches Claude when to delegate, how to
-  write specs, and the 3-5 calls workflow (design → launch in background → read report → review → teach/commit).
-- **MCP server** (`hank mcp`, stdio JSON-RPC): tools `hank_run`, `hank_status`, `hank_answer`, `hank_lesson`,
-  `hank_cost` so any MCP client can drive Hank.
+Hank is agent-agnostic. The agent that coordinates ("the foreman") can be Claude Code, OpenAI Codex CLI, Gemini CLI,
+Cursor, OpenCode, GitHub Copilot, Cline, Aider... Three layers, from universal to convenient:
+
+1. **CLI** (`hank run|resume|report|list|lesson|cost`): works with any agent that can run shell commands.
+   Reports go to stdout; exit codes signal done (0), needs input (3), out of steps (4), failure (1).
+2. **Agent Skill** (`skills/handy-hank/SKILL.md`, the open Agent Skills standard): one file that teaches the foreman
+   when to delegate, how to write specs and the 3-5 calls workflow. Frontmatter uses only `name` and `description`
+   for maximum portability; the body is agent-neutral ("you, the foreman"), never Claude-specific.
+3. **MCP server** (`hank mcp`, stdio JSON-RPC, no external deps): tools `hank_run`, `hank_status`, `hank_answer`,
+   `hank_lesson`, `hank_cost`. Runs are started detached so MCP calls return immediately.
+
+`hank init --agent <claude|codex|gemini|cursor|opencode|copilot|generic> [--scope user|project]` installs the skill in
+the agent's skill directory and prints (or writes, with `--write`) the MCP configuration snippet for that agent.
+Paths and formats per agent live in one table in `integrations.py`, each verified against the agent's docs.
+
+Packaged extras: a Claude Code plugin (`.claude-plugin/plugin.json` + marketplace manifest) and a Gemini CLI
+extension manifest, both pointing to the same skill and MCP server.
+
+The cost ledger reads the foreman's own session logs where the format is known (Claude Code `~/.claude/projects`,
+Codex `~/.codex/sessions`); other agents can report their usage manually (`hank cost --foreman-tokens N`).
 
 ## Package layout
 
@@ -76,7 +92,8 @@ src/handyhank/
   tools.py      # tool implementations + JSON schemas
   agent.py      # loop, segments/checkpoints, pause/resume, checks gate
   report.py     # report rendering
-  ledger.py     # Claude-side cost ledger
+  ledger.py     # foreman-side cost ledger (Claude Code, Codex logs)
+  integrations.py # per-agent install paths and MCP config snippets (hank init)
   mcp_server.py # minimal MCP stdio server (no external deps)
   prompts.py    # system prompt + first message (English; `language` option for replies)
   lib/browser.cjs, checks/web_smoke.py, lessons/*.md
