@@ -14,17 +14,17 @@ import time
 
 import yaml
 
-from .agent import loop
+from .agent import Agent, answer_pause, new_state
 from .config import RUNS_DIR, USER_LESSONS_DIR
-from .prompts import detect_topics, first_message, system_prompt
+from .prompts import detect_topics
 from .report import report
 from .run import Run
 
 EXIT = {"done": 0, "needs_input": 3, "max_steps": 4}
 
 
-def cmd_run(spec_path):
-    spec = yaml.safe_load(open(spec_path))
+def cmd_run(a):
+    spec = yaml.safe_load(open(a.spec))
     rid = time.strftime("%Y%m%d-%H%M%S-") + re.sub(r"[^a-z0-9]+", "-", spec.get("title", "task").lower())[:30].strip(
         "-"
     )
@@ -51,49 +51,31 @@ def cmd_run(spec_path):
         wt = repo
         os.makedirs(wt, exist_ok=True)
     spec["topics"] = spec.get("topics") or detect_topics(wt)
-    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt, capture_output=True, text=True).stdout.strip()
-    st = {
-        "spec": spec,
-        "wt": wt,
-        "base_commit": base,
-        "status": "running",
-        "step": 0,
-        "no_tool": 0,
-        "since_progress": 0,
-        "seen": {},
-        "started": time.time(),
-        "tokens": {"prompt": 0, "completion": 0, "requests": 0},
-        "messages": [
-            {"role": "system", "content": system_prompt(spec, wt, run.tmp)},
-            {"role": "user", "content": first_message(spec, wt)},
-        ],
-    }
+    st = new_state(spec, wt, run)
     run.log("== START", rid, "topics", spec["topics"], "directory", wt)
     run.save(st)
     guarded(run, st)
 
 
-def cmd_resume(rid, answer):
-    run = Run(rid)
+def cmd_resume(a):
+    run = Run(a.id)
     st = run.load()
     if st["status"] != "needs_input":
-        sys.exit(f"task {rid} is not waiting for an answer (status: {st['status']})")
-    head = "SEARCH RESULTS (done by the foreman):\n" if st.get("question_kind") == "search" else "FOREMAN ANSWER:\n"
-    st["messages"].append({"role": "tool", "tool_call_id": st.pop("pending_call", ""), "content": head + answer})
-    st["status"] = "running"
-    st["since_progress"] = 0
-    for k in ("question", "question_kind"):
-        st.pop(k, None)
+        sys.exit(f"task {a.id} is not waiting for an answer (status: {st['status']})")
+    answer = open(a.answer_file).read() if a.answer_file else (a.answer or "")
+    if not answer and not a.answer_file:
+        sys.exit("hank resume: provide --answer-file FILE or an answer argument")
+    answer_pause(st, answer)
     run.log("== RESUME with foreman answer")
     guarded(run, st)
 
 
-def cmd_report(rid):
-    run = Run(rid)
+def cmd_report(a):
+    run = Run(a.id)
     print(report(run, run.load()))
 
 
-def cmd_list():
+def cmd_list(a):
     for d in sorted(os.listdir(RUNS_DIR)) if os.path.isdir(RUNS_DIR) else []:
         try:
             st = json.load(open(os.path.join(RUNS_DIR, d, "state.json")))
@@ -102,15 +84,15 @@ def cmd_list():
             pass
 
 
-def cmd_lesson(topic, text):
+def cmd_lesson(a):
     USER_LESSONS_DIR.mkdir(parents=True, exist_ok=True)
-    with open(USER_LESSONS_DIR / f"{topic}.md", "a") as f:
-        f.write("- " + " ".join(text).strip() + "\n")
-    print("lesson added to", topic)
+    with open(USER_LESSONS_DIR / f"{a.topic}.md", "a") as f:
+        f.write("- " + " ".join(a.text).strip() + "\n")
+    print("lesson added to", a.topic)
 
 
-def cmd_stub(name):
-    sys.exit(f"hank {name}: not implemented yet (TODO)")
+def cmd_stub(a):
+    sys.exit(f"hank {a.cmd}: not implemented yet (TODO)")
 
 
 def finish_and_exit(run, st):
@@ -123,7 +105,7 @@ def finish_and_exit(run, st):
 
 def guarded(run, st):
     try:
-        loop(run, st)
+        Agent(run, st).loop()
     except Exception as e:
         st["status"] = "failed"
         st["reason"] = f"{type(e).__name__}: {e}"
@@ -138,38 +120,29 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("run", help="start a task (prints the report at the end)")
     p.add_argument("spec")
+    p.set_defaults(func=cmd_run)
     p = sub.add_parser("resume", help="resume a task paused on a question to the foreman")
     p.add_argument("id")
     p.add_argument("--answer-file", metavar="FILE")
     p.add_argument("answer", nargs="?")
+    p.set_defaults(func=cmd_resume)
     p = sub.add_parser("report", help="reprint the report")
     p.add_argument("id")
-    sub.add_parser("list", help="list tasks")
+    p.set_defaults(func=cmd_report)
+    sub.add_parser("list", help="list tasks").set_defaults(func=cmd_list)
     p = sub.add_parser("lesson", help="add a lesson (general, angular, java, node, python, ...)")
     p.add_argument("topic")
     p.add_argument("text", nargs="+")
-    sub.add_parser("cost", help="foreman-side cost ledger (TODO)")
-    sub.add_parser("mcp", help="MCP stdio server (TODO)")
+    p.set_defaults(func=cmd_lesson)
+    sub.add_parser("cost", help="foreman-side cost ledger (TODO)").set_defaults(func=cmd_stub)
+    sub.add_parser("mcp", help="MCP stdio server (TODO)").set_defaults(func=cmd_stub)
     p = sub.add_parser("init", help="install the skill for an agent (TODO)")
     p.add_argument("--agent")
     p.add_argument("--scope")
     p.add_argument("--write", action="store_true")
+    p.set_defaults(func=cmd_stub)
     a = ap.parse_args()
-    if a.cmd == "run":
-        cmd_run(a.spec)
-    elif a.cmd == "resume":
-        answer = open(a.answer_file).read() if a.answer_file else (a.answer or "")
-        if not answer and not a.answer_file:
-            sys.exit("hank resume: provide --answer-file FILE or an answer argument")
-        cmd_resume(a.id, answer)
-    elif a.cmd == "report":
-        cmd_report(a.id)
-    elif a.cmd == "list":
-        cmd_list()
-    elif a.cmd == "lesson":
-        cmd_lesson(a.topic, a.text)
-    else:
-        cmd_stub(a.cmd)
+    a.func(a)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Configuration loading: package defaults + ~/.config/handyhank/config.yml overrides."""
+"""Configuration loading: package defaults + user config overrides (HANDYHANK_CONFIG or ~/.config/handyhank/config.yml)."""
 
 import os
 from pathlib import Path
@@ -7,7 +7,11 @@ import yaml
 
 PKG_DIR = Path(__file__).resolve().parent
 DEFAULTS_PATH = PKG_DIR / "default_config.yml"
-USER_CONFIG_PATH = Path.home() / ".config" / "handyhank" / "config.yml"
+USER_CONFIG_PATH = (
+    Path(os.environ["HANDYHANK_CONFIG"])
+    if os.environ.get("HANDYHANK_CONFIG")
+    else Path.home() / ".config" / "handyhank" / "config.yml"
+)
 USER_LESSONS_DIR = Path.home() / ".config" / "handyhank" / "lessons"
 RUNS_DIR = os.path.expanduser(os.environ.get("HANDYHANK_RUNS", "~/.local/share/handyhank/runs"))
 
