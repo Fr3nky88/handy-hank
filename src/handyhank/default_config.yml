@@ -1,0 +1,8 @@
+# Package defaults for Handy Hank. Overridden by ~/.config/handyhank/config.yml (if it exists).
+url: http://localhost:1234/v1/chat/completions
+model: local-model
+sandbox: true
+vision: false
+language: en
+web_search:
+  backend: foreman

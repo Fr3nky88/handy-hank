@@ -1,0 +1,31 @@
+"""Report rendering (markdown)."""
+import os
+import subprocess
+import time
+
+
+def report(run, st):
+    wt = st["wt"]
+    git = lambda *c: subprocess.run(["git", *c], cwd=wt, capture_output=True, text=True).stdout
+    stat = git("diff", "--stat", st.get("base_commit", "HEAD")) if st.get("base_commit") else ""
+    untracked = git("ls-files", "--others", "--exclude-standard")
+    tk = st["tokens"]
+    lines = [f"# handyhank {run.id}: {st['spec'].get('title', '')}",
+             f"status: {st['status']}" + (f" ({st.get('reason')})" if st.get("reason") else ""),
+             f"steps: {st['step']} | minutes: {round((time.time() - st['started']) / 60, 1)} | local model: "
+             f"{tk['requests']} requests, {tk['prompt']} tokens read, {tk['completion']} generated",
+             f"directory: {wt}"]
+    if st.get("summary"):
+        lines += ["", "## Model summary", st["summary"].strip()]
+    if st.get("checks"):
+        lines += ["", "## Checks", st["checks"]]
+    lines += ["", "## Changed files", stat.strip() or "(no tracked changes)"]
+    if untracked.strip():
+        lines.append("new files: " + ", ".join(untracked.split()[:30]))
+    if st["status"] == "needs_input":
+        kind = {"question": "QUESTION FOR THE FOREMAN", "search": "WEB SEARCH REQUESTED (by the foreman)"}.get(st.get("question_kind"), "INPUT NEEDED FROM THE FOREMAN")
+        lines += ["", f"## {kind}", st["question"],
+                  f"\nAnswer with: hank resume {run.id} --answer-file <file>"]
+    txt = "\n".join(lines)
+    open(os.path.join(run.dir, "report.md"), "w").write(txt)
+    return txt

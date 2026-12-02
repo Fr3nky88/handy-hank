@@ -1,0 +1,32 @@
+"""A single task run: state file, log, tmp dir under ~/.local/share/handyhank/runs/<id>/."""
+import json
+import os
+import time
+
+from .config import RUNS_DIR
+
+
+class Run:
+    def __init__(self, rid):
+        self.id = rid
+        self.dir = os.path.join(RUNS_DIR, rid)
+        self.state_path = os.path.join(self.dir, "state.json")
+        self.tmp = os.path.join(self.dir, "tmp")
+        os.makedirs(self.tmp, exist_ok=True)
+        self.logf = open(os.path.join(self.dir, "log.txt"), "a")  # noqa: SIM115 - kept open for the run's lifetime
+
+    def log(self, *a):
+        s = time.strftime("%H:%M:%S ") + " ".join(str(x) for x in a)
+        self.logf.write(s + "\n")
+        self.logf.flush()
+        if os.environ.get("HANDYHANK_VERBOSE"):
+            print(s, flush=True)
+
+    def save(self, st):
+        with open(self.state_path + ".tmp", "w") as f:
+            json.dump(st, f)
+        os.replace(self.state_path + ".tmp", self.state_path)
+
+    def load(self):
+        with open(self.state_path) as f:
+            return json.load(f)

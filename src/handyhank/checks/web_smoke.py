@@ -1,23 +1,53 @@
 #!/usr/bin/env python3
-"""Controllo di fumo per una web app statica (SPA): la serve in locale, la apre con Chrome headless,
-verifica che nella pagina compaiano i testi attesi e che la console non abbia errori.
+"""Smoke check for a static web app (SPA): serves it locally, opens it with headless Chrome,
+verifies that the expected texts appear in the page and that the console has no errors.
 
-Uso: web_smoke.py --dist <cartella build> [--path /login] [--expect "Login"]... [--ignore "regex"]...
-Esce con 0 se va tutto bene, 1 altrimenti.
+Usage: web_smoke.py --dist <build directory> [--path /login] [--expect "Login"]... [--ignore "regex"]...
+Exits 0 if everything is fine, 1 otherwise.
 """
-import argparse, glob, http.server, json, os, re, shutil, socket, subprocess, sys, tempfile, threading
+import argparse
+import glob
+import http.server
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--dist", required=True)
 ap.add_argument("--path", default="/")
 ap.add_argument("--expect", action="append", default=[])
 ap.add_argument("--ignore", action="append", default=[r"Permissions policy violation: unload"])
-ap.add_argument("--budget", type=int, default=8000, help="millisecondi di tempo virtuale per caricare la pagina")
+ap.add_argument("--budget", type=int, default=8000, help="virtual milliseconds to load the page")
 a = ap.parse_args()
 
 root = os.path.abspath(a.dist)
-if os.path.isdir(os.path.join(root, "browser")):  # application builder di Angular
+if os.path.isdir(os.path.join(root, "browser")):  # Angular application builder output
     root = os.path.join(root, "browser")
+
+
+def find_playwright():
+    env = os.environ.get("HANDYHANK_PLAYWRIGHT_CORE")
+    if env and os.path.isdir(env):
+        return env
+    try:
+        out = subprocess.run(["node", "-p", "require.resolve('playwright-core')"], capture_output=True, text=True, timeout=30)
+        p = out.stdout.strip()
+        if out.returncode == 0 and p:
+            d = os.path.dirname(p)
+            while d != "/" and os.path.basename(d) != "playwright-core":
+                d = os.path.dirname(d)
+            if os.path.basename(d) == "playwright-core":
+                return d
+    except Exception:
+        pass
+    pw = sorted(glob.glob(os.path.expanduser("~/.npm/_npx/*/node_modules/playwright-core")), key=os.path.getmtime)
+    return pw[-1] if pw else None
 
 
 class H(http.server.SimpleHTTPRequestHandler):
@@ -39,10 +69,10 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 chrome = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 url = f"http://127.0.0.1:{port}{a.path}"
-pw = sorted(glob.glob(os.path.expanduser("~/.npm/_npx/*/node_modules/playwright-core")), key=os.path.getmtime)
+pw = find_playwright()
 console, dom = [], ""
 if pw and shutil.which("node"):
-    # Playwright: livelli di console affidabili (console.error, eccezioni non gestite)
+    # Playwright: reliable console levels (console.error, uncaught exceptions)
     js = """
 const { chromium } = require('playwright-core');
 (async () => {
@@ -55,17 +85,17 @@ const { chromium } = require('playwright-core');
   out.text = await p.evaluate(() => document.documentElement.outerHTML);
   await b.close(); process.stdout.write(JSON.stringify(out));
 })();"""
-    env = dict(os.environ, NODE_PATH=os.path.dirname(pw[-1]), CHROME=chrome or "")
+    env = dict(os.environ, NODE_PATH=os.path.dirname(pw), CHROME=chrome or "")
     r = subprocess.run(["node", "-e", js, "x", url], capture_output=True, text=True, timeout=180, env=env)
     try:
         res = json.loads(r.stdout)
         console, dom = res["console"], res["text"]
     except ValueError:
-        console = ["ERROR: playwright non riuscito: " + (r.stderr or r.stdout)[-500:]]
+        console = ["ERROR: playwright failed: " + (r.stderr or r.stdout)[-500:]]
     errors = [l for l in console if l.startswith("ERROR") and not any(re.search(i, l) for i in a.ignore)]
 else:
     if not chrome:
-        sys.exit("Chrome/Chromium non trovato")
+        sys.exit("Chrome/Chromium not found")
     prof = tempfile.mkdtemp(prefix="websmoke-")
     try:
         r = subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--user-data-dir=" + prof,
@@ -75,17 +105,17 @@ else:
         shutil.rmtree(prof, ignore_errors=True)
     dom = r.stdout
     console = [l for l in r.stderr.splitlines() if "CONSOLE" in l]
-    errors = [l for l in console if re.search(r"error|uncaught|failed|exception", l, re.I) and not any(re.search(i, l) for i in a.ignore)]
+    errors = [l for l in console if re.search(r"error|uncaught|failed|exception", l, re.IGNORECASE) and not any(re.search(i, l) for i in a.ignore)]
 srv.shutdown()
 missing = [e for e in a.expect if e not in dom]
 text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", dom))).strip()
 
-print(f"pagina {a.path}: {len(dom)} caratteri di DOM, testo visibile: {text[:200]!r}")
-print(f"messaggi di console: {len(console)}, errori: {len(errors)}")
+print(f"page {a.path}: {len(dom)} characters of DOM, visible text: {text[:200]!r}")
+print(f"console messages: {len(console)}, errors: {len(errors)}")
 for e in errors[:20]:
-    print("  ERRORE CONSOLE:", e[:300])
+    print("  CONSOLE ERROR:", e[:300])
 for m in missing:
-    print("  TESTO ATTESO MANCANTE:", m)
+    print("  MISSING EXPECTED TEXT:", m)
 ok = bool(dom.strip()) and not errors and not missing
-print("SMOKE OK" if ok else "SMOKE FALLITO")
+print("SMOKE OK" if ok else "SMOKE FAILED")
 sys.exit(0 if ok else 1)

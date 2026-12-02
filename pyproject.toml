@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "handyhank"
+version = "1.0.0"
+description = "Your coding agent draws the plans; Hank does the work — a local LLM executes tasks inside a sandbox while the foreman designs and inspects."
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{name = "Handy Hank contributors"}]
+keywords = ["llm", "local-model", "agent", "sandbox"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development",
+]
+dependencies = ["PyYAML>=6.0"]
+
+[project.optional-dependencies]
+images = ["Pillow>=10.0"]
+
+[project.scripts]
+hank = "handyhank.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+handyhank = ["lib/*.cjs", "checks/*.py", "lessons/*.md", "default_config.yml"]
