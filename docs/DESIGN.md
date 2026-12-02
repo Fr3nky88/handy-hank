@@ -1,6 +1,6 @@
 # Handy Hank — design
 
-> Claude draws the plans. Hank does the work.
+> Your coding agent draws the plans. Hank does the work.
 
 Handy Hank lets a frontier coding agent (Claude Code, Codex, Gemini CLI, Cursor, OpenCode...) act as **architect, foreman and inspector** while a
 **local LLM** (any OpenAI-compatible server: LM Studio, llama.cpp `llama-server`, Ollama, vLLM) does the actual work
@@ -9,27 +9,27 @@ do the legwork.
 
 ## Concepts
 
-- **Task spec** (YAML): goal, context, acceptance criteria, **automated checks**, limits. Written by Claude.
+- **Task spec** (YAML): goal, context, acceptance criteria, **automated checks**, limits. Written by the foreman.
 - **Run**: Hank executes a spec as an agent loop with native tool calling. State lives in
   `~/.local/share/handyhank/runs/<run-id>/` (`state.json`, `log.txt`, `report.md`, `tmp/`).
 - **Checks**: shell commands defined in the spec (build, tests, smoke tests). `finish` is refused until they all pass.
-- **Questions**: when Hank needs a decision or a fact, `ask_foreman` pauses the run (exit code 3). Claude answers
+- **Questions**: when Hank needs a decision or a fact, `ask_foreman` pauses the run (exit code 3). The foreman answers
   with `hank resume <id> --answer-file f`. No polling.
 - **Lessons**: short facts in `lessons/<topic>.md` (user dir overrides package defaults), injected in the system
-  prompt by detected topic (angular, java, node, python, ...). Claude adds one after each correction (`hank lesson`).
+  prompt by detected topic (angular, java, node, python, ...). The foreman adds one after each correction (`hank lesson`).
 - **Report**: a short markdown report printed at the end (status, model summary, check results, changed files,
-  local token usage). It is the only thing Claude needs to read.
+  local token usage). It is the only thing the foreman needs to read.
 
 ## Tools given to the local model
 
-Same kinds of tools Claude Code has, nothing domain-specific (domain know-how goes in lessons):
+Same kinds of tools a frontier coding agent has, nothing domain-specific (domain know-how goes in lessons):
 
 | tool | notes |
 |---|---|
 | `bash` | runs inside the sandbox, cwd = project |
 | `bash_background`, `bash_output`, `kill_process` | servers/watchers for tests; killed when the run ends or pauses |
 | `read_file`, `write_file`, `edit_file`, `glob`, `grep` | writes confined to project, run tmp, declared extra dirs |
-| `web_search` | backend: `searxng` (self-hosted), `brave` (API key file) or `foreman` (pauses, Claude searches) |
+| `web_search` | backend: `searxng` (self-hosted), `brave` (API key file) or `foreman` (pauses, the foreman searches) |
 | `web_fetch` | any http(s) URL, HTML converted to text, long pages paged with `offset` |
 | `browser` | headless Chrome via Playwright: actions + accessibility tree + console/network errors + optional screenshot |
 | `view_image` | only if `vision: true` (model loaded with its vision projector) |
