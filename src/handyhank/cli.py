@@ -125,7 +125,8 @@ def event_line(e):
     if e["kind"] == "anomaly":
         return f"{t} ANOMALY {e['what']} {e.get('detail', '')}".rstrip()
     if e["kind"] == "budget":
-        return f"{t} budget: segment {e['segment']} (score {e['before']} -> {e['after']})"
+        why = "step finished" if e["before"] is None else f"checks improved {e['before']} -> {e['after']}"
+        return f"{t} budget: segment {e['segment']} ({why})"
     if e["kind"] == "step_done":
         return f"{t} STEP {e['step']} of {e['of']} done: {e['summary']}"
     if e["kind"] == "note":

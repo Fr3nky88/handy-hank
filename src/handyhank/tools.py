@@ -164,10 +164,7 @@ class Toolbox:
         out = out.replace(self.wt + "/", "")
         lines = out.splitlines()
         body = out if len(out) <= 12000 else ("...[beginning omitted]\n" + "\n".join(lines[-200:]))[-12000:]
-        result = f"rc={rc}\n{body}"
-        if "<<" in command or re.search(r"\bsed\s+-[^\s]*i", command):
-            result += "\nNOTE: done, the change is kept. Next time edit files with edit_file or write_file."
-        return result
+        return f"rc={rc}\n{body}"
 
     # --- background processes (servers, watchers): live as long as the task
     @tool

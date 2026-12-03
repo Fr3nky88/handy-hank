@@ -41,13 +41,6 @@ def test_a_missed_edit_shows_the_closest_line(box, tmp_path):
     assert out.startswith("ERROR") and "2: beta = 2" in out
 
 
-def test_editing_source_through_bash_gets_a_reminder(box):
-    heredoc = "python3 - <<'EOF'\nopen('a.py', 'w').write('x = 1')\nEOF"
-    assert "edit_file" in box.bash(heredoc)
-    assert "edit_file" in box.bash("sed -i 's/x/y/' a.py")
-    assert "edit_file" not in box.bash("ls")
-
-
 def models_config(url, **extra):
     return {"sandbox": False, "models": {"m": {"url": url, "model": "fake", **extra}}}
 
