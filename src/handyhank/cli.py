@@ -16,7 +16,8 @@ from pathlib import Path
 import yaml
 
 from .agent import Agent, answer_pause, new_state
-from .config import RUNS_DIR, USER_LESSONS_DIR
+from .config import CFG, RUNS_DIR, USER_LESSONS_DIR
+from .models import resolve
 from .prompts import detect_topics
 from .report import report
 from .run import Run
@@ -26,6 +27,10 @@ EXIT = {"done": 0, "needs_input": 3, "max_steps": 4}
 
 def cmd_run(a):
     spec = yaml.safe_load(Path(a.spec).read_text())
+    try:
+        model = resolve(CFG, spec.get("model"))  # before any setup: a wrong name leaves no run behind
+    except ValueError as e:
+        sys.exit(f"hank: {e}")
     rid = time.strftime("%Y%m%d-%H%M%S-") + re.sub(r"[^a-z0-9]+", "-", spec.get("title", "task").lower())[:30].strip(
         "-"
     )
@@ -39,7 +44,8 @@ def cmd_run(a):
     else:
         wt = repo
         os.makedirs(wt, exist_ok=True)
-    spec["topics"] = spec.get("topics") or detect_topics(wt)
+    topics = spec.get("topics") or detect_topics(wt)
+    spec["topics"] = [*topics, f"profile-{model['profile']}", f"model-{model['model']}"]  # lessons for this model
     st = new_state(spec, wt, run)
     run.log("== START", rid, "topics", spec["topics"], "directory", wt)
     run.save(st)
@@ -206,7 +212,9 @@ def main():
     p.add_argument("--steps", action="store_true", help="also print step events")
     p.set_defaults(func=cmd_watch)
     sub.add_parser("list", help="list tasks").set_defaults(func=cmd_list)
-    p = sub.add_parser("lesson", help="add a lesson (general, angular, java, node, python, ...)")
+    p = sub.add_parser(
+        "lesson", help="add a lesson (general, a topic such as java or python, profile-small, model-<model id>)"
+    )
     p.add_argument("topic")
     p.add_argument("text", nargs="+")
     p.set_defaults(func=cmd_lesson)
