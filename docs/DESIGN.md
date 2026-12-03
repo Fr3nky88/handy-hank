@@ -179,7 +179,8 @@ The foreman should learn over time what its worker is good at, like with a new c
   minutes, tokens.
 - **The foreman adds one line after review:** `hank verdict <run-id> good|fixed|redo "short note"` (`fixed` = the foreman
   had to finish or correct the work).
-- **`hank stats`** prints a five-line report card per model: runs, verdicts, strengths and weaknesses by kind, and the
+- **`hank stats`** prints one row per run (done, task 12: steps, requests, minutes, tokens per request, model time,
+  tool mix, from `state.json` and `events.jsonl`). Next, built on it with the verdicts: a five-line report card per model: runs, verdicts, strengths and weaknesses by kind, and the
   recommended task size. The skill tells the foreman to read it before sizing a task.
 - **Autonomy adapts by itself:** each model's effective limits (max steps, read-only block, segment length) start from
   its profile and move one notch up after a streak of `good` verdicts on that kind, one notch down after `fixed`/`redo`.
@@ -260,10 +261,14 @@ from the spec. Thresholds are OpenHands' defaults, profile knobs (`stall_repeat`
 
 ## Foreman-side cost ledger
 
-`hank cost <run-id>` sums the token usage that the foreman agent recorded in its session logs
-(Claude Code `~/.claude/projects/**/*.jsonl`, Codex `~/.codex/sessions/**/*.jsonl`) between the run start and now, and prints it next to
-the local model's usage. It is approximate (the foreman may have done other work in the same window) but it makes
-"is delegating worth it?" a number instead of a guess.
+`hank cost [paths...] [--since ISO] [--until ISO] [--json]` (done, task 12) sums the token usage that the foreman
+agent recorded in its session logs: API calls, input, cache write, cache read, output. Each API call counts once
+(Claude Code writes one line per content block, all with the same message id and usage). With no paths it reads the
+newest Claude Code session of the current folder (`~/.claude/projects/<the path with every non-alphanumeric character
+as "-">/`) together with that session's subagent logs (`<session>/subagents/*.jsonl`), since a foreman that delegates to
+subagents spends most of its tokens there. A run's window is `--since` its start (UTC). Each agent's log format is one
+small parser (`claude_code_calls`); Codex (`~/.codex/sessions/**/*.jsonl`) is next. It is approximate when the foreman
+did other work in the same window, but it makes "is delegating worth it?" a number instead of a guess.
 
 ## Integrations: any coding agent
 
@@ -300,7 +305,7 @@ src/handyhank/
   tools.py      # tool implementations + JSON schemas
   agent.py      # loop, segments/checkpoints, pause/resume, checks gate
   report.py     # report rendering
-  ledger.py     # foreman-side cost ledger (Claude Code, Codex logs)
+  stats.py      # per-run numbers (hank stats) and the foreman-side cost ledger (hank cost)
   integrations.py # per-agent install paths and MCP config snippets (hank init)
   mcp_server.py # minimal MCP stdio server (no external deps)
   prompts.py    # system prompt + first message (English; `language` option for replies)

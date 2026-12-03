@@ -43,13 +43,17 @@ How the numbers are measured:
 | 9d | staged specs as checkpoints: `steps:` with their own checks, `finish` on a step restarts the conversation at the next one, a finished step counts as progress for the budget (2 stages, still split by hand) | 59 | 15 | 1.11M / 20k | 66 tests green; both stages closed with `finish` | none: both diffs equal to the foreman's reference |
 | 10 | any task: generic system prompt, `software` lesson for code projects, `outputs:` listed in the first message, checked at `finish` and shown in the report (2 stages; the five domain lessons written by the foreman) | 37 | 8 | 0.41M / 10k | 76 tests green; both stages closed with `finish` | none: both diffs equal to the foreman's reference |
 | 11 | polish from task 10's field notes: a plain folder's files in the first message and its changed files in the report, `LC_NUMERIC=C` for the task's commands, `view_image` with `more_paths` side by side (2 stages) | 52 | 13 | 0.71M / 18k | 81 tests green; both stages closed with `finish` | none in Hank's code (both diffs equal to the reference); after the field tests, a `view_image` docstring and a video-lesson line naming `more_paths` |
+| 12 | evidence pipeline, first half: `hank stats` (one row per run from `state.json` and `events.jsonl`) and `hank cost` (the foreman's tokens from its Claude Code session logs, each API call once) (2 stages) | 44 | 12 | 0.78M / 16k | 85 tests green; both stages closed with `finish` | none: both diffs equal to the foreman's reference |
 
 ## Per-run data (how the worker model behaves)
 
 Collected from every run (today from `state.json` and `log.txt`; from task 6 on, from `events.jsonl`). All with
-inkling-2-mini; other models will be added as they are tried.
+inkling-2-mini; other models will be added as they are tried. From task 12 on, the rows come from `hank stats`, which
+reads the reply events: the median model time and the slow count are **per request**. Earlier rows came from
+`log.txt`, where a turn's model time is repeated for each tool call in it, so batched turns weigh more (task 9d,
+stage 2: 16 s per step against 8.8 s per request).
 
-| run | steps | requests | replies without a tool | prompt tokens per request | generated per request | median model time per step | steps over 180 s | tools used |
+| run | steps | requests | replies without a tool | prompt tokens per request | generated per request | median model time per step (from 12: per request) | steps over 180 s (from 12: requests) | tools used |
 |---|---|---|---|---|---|---|---|---|
 | 4a | 60 | 60 | 0 | 42.2k | 671 | 8 s | 1 | bash 59, edit_file 1 |
 | 4b | 50 | 50 | 0 | 28.4k | 633 | 11 s | 0 | bash 34, edit_file 16 |
@@ -85,6 +89,8 @@ inkling-2-mini; other models will be added as they are tried.
 | field test 11: the title video again, plain folder, task-11 runner (`more_paths` in the schema only) | 16 (finished) | 16 | 0 | 8.3k | 212 | 7 s | 0 | bash 8, view_image 4, update_plan 2, run_checks 1, finish 1 |
 | field test 11b: the same, the `view_image` description says only the latest image stays | 29 (finished) | 29 | 0 | 7.7k | 160 | 6 s | 0 | view_image 15, bash 11, update_plan 1, run_checks 1, finish 1 |
 | field test 11c: the same, the video lesson names `more_paths` | 12 (finished) | 10 | 0 | 7.2k | 226 | 6 s | 0 | bash 7, update_plan 2, view_image 1, run_checks 1, finish 1 |
+| 12 stage A of 2 (`hank stats`) | 19 (finished) | 16 | 0 | 16.0k | 411 | 9.1 s | 0 | bash 8, edit_file 6, update_plan 2, write_file 1, run_checks 1, finish 1 |
+| 12 stage B of 2 (`hank cost`; runner with stage A) | 25 (finished) | 25 | 0 | 20.9k | 387 | 11.2 s | 0 | bash 15, edit_file 6, update_plan 2, run_checks 1, finish 1 |
 
 Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
 model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
@@ -133,6 +139,16 @@ three files in one turn and made all its edits with `edit_file` (7). Stage B add
 heredoc, then spent 12 steps (about 1.5 minutes) reading the same 22 lines again and again (`sed -n`, `cat -A`,
 `md5sum`, `wc -c`, a python `repr`) to copy them exactly into the `old` of one `edit_file` that replaced the whole
 method, which then worked at the first try; the stall detector did not fire, since each command was different.
+Task 12 gave the exact code too, and both diffs came out equal to the reference. Stage A read for 7 steps, wrote the
+new module with `write_file` and made every edit with `edit_file` (6). Stage B appended three functions with a `cat >>`
+heredoc, looked at the foreman's own edit to `docs/DESIGN.md` made during the run (2 steps), removed its append with a
+python heredoc and made it again with `edit_file`: about 8 of 25 steps for nothing, with no reminder to trigger it.
+`hank stats` was checked against this table, whose older rows came from `log.txt`: tasks 7 (stage A), 9b (stage 1) and
+9d (stage 2) agree on steps, requests, tokens per request, replies without a tool, slow steps and tools; the medians
+differ by definition (above). The field test 9d (2-step spec) shows `finish 1` against 2 here: a `finish` that closes
+a stage writes a `step_done` event, not a step event, so the table is right and `hank stats` undercounts staged specs
+(roadmap field note). The foreman of task 12 (a subagent with a fresh context; its own log read with `hank cost`
+before these docs were written): 63 API calls, 0.31M tokens written to the cache, 7.2M read from it, 57k output.
 
 ## Non-code tasks (field tests)
 
