@@ -41,8 +41,9 @@ RESUME = '`hank resume <id> "..."`'
 OPTIONS = {
     "model": f"OPTIONS: name the approach or the tool in a note ({RESUME}); split the step; "
     "write the hard piece yourself and resume; or take over.",
-    "environment": f"OPTIONS: install the missing program or allow it in the spec (writable_dirs), then {RESUME}.",
-    "spec": f"OPTIONS: fix the spec or the checks, or give the missing information, then {RESUME}.",
+    "environment": f"OPTIONS: install the missing program, then {RESUME}.",
+    "spec": "OPTIONS: fix the spec or the checks (a folder the task needs goes in writable_dirs), or give the missing "
+    f"information or the right path, then {RESUME}.",
 }
 
 
@@ -50,12 +51,13 @@ def diagnose(st: dict, kind: str) -> tuple[str, str]:
     """The likely cause of a model, stall or budget pause, and the foreman's options: (cause, text).
 
     The evidence is the run's own, in any locale: cut replies or replies without a tool call (the model), bash exit
-    codes 126/127 or a refused write (the environment), refused finishes (the spec or its checks). Default: the model.
+    codes 126/127 (the environment), refused writes or finishes (the spec or its checks). Default: the model.
     """
     results = [m["content"] for m in st["messages"] if m.get("role") == "tool" and isinstance(m["content"], str)][-8:]
     ring = st["ring"]
     cause, why = "model", "no progress"
-    env = next((r for r in reversed(results) if r.startswith(("rc=126", "rc=127")) or "not allowed outside" in r), "")
+    env = next((r for r in reversed(results) if r.startswith(("rc=126", "rc=127"))), "")
+    outside = any("not allowed outside" in r for r in results)  # a wrong path, or a folder the spec did not allow
     refused = [r for r in results if r.startswith("FINISH REFUSED")]
     if kind == "model" or st["cuts"]:
         why = f"{st['cuts']} replies cut at the reply limit"
@@ -63,6 +65,8 @@ def diagnose(st: dict, kind: str) -> tuple[str, str]:
         why = "replies without a tool call"
     elif env:
         cause, why = "environment", " ".join(env.splitlines()[:2])[:150]
+    elif outside:
+        cause, why = "spec", "writes outside the allowed folders were refused"
     elif len(refused) >= 2:
         name = re.search(r"\[([^\]]+)\] FAILED", refused[-1])
         cause, why = "spec", f"check '{name[1]}' fails at every finish" if name else "the checks fail at every finish"

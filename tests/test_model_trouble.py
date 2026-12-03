@@ -11,6 +11,7 @@ from handyhank.models import PROFILES
 CUT = reply(content="thinking...", finish="length", completion=500)  # cut at the reply limit, no tool call
 WRITE = reply([call("write_file", path="hello.txt", content="hi\n")])
 FINISH = reply([call("finish", summary="ok")])
+OUTSIDE = reply([call("write_file", path="/nonexistent-dir/x.txt", content="x")])  # refused: not a work folder
 NOT_FOUND = reply([call("bash", command="nosuchprogram --version")])  # rc=127, "command not found"
 CONFIG = {"sandbox": False, "retry_waits": [0]}
 
@@ -105,3 +106,14 @@ def test_a_pause_that_is_not_about_the_model_has_no_diagnosis(tmp_path, fake, sp
     st = state(tmp_path)
     assert "LIKELY CAUSE" not in st["question"]
     assert end(tmp_path).get("cause") is None
+
+
+def test_a_write_outside_the_work_folders_names_the_spec_not_the_environment(tmp_path, fake, spec):
+    script, _, _, url = fake
+    script += [OUTSIDE] * 4  # warned at the third, still refused at the fourth: a stall pause
+    r = run(tmp_path, url, spec)
+    assert r.returncode == 3, r.stdout + r.stderr
+    st = state(tmp_path)
+    cause = next(x for x in st["question"].splitlines() if x.startswith("LIKELY CAUSE:"))
+    assert "spec" in cause and "outside" in cause
+    assert end(tmp_path)["cause"] == "spec"
