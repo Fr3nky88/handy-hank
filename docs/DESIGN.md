@@ -29,7 +29,9 @@ files, web, browser, vision); what is task-specific lives in lessons and checks,
 - **Questions**: when Hank needs a decision or a fact, `ask_foreman` pauses the run (exit code 3). The foreman answers
   with `hank resume <id> --answer-file f`. No polling.
 - **Lessons**: short facts in `lessons/<topic>.md` (user dir overrides package defaults), injected in the system
-  prompt by detected topic (angular, java, node, python, ...). The foreman adds one after each correction (`hank lesson`).
+  prompt by detected topic (angular, java, node, python, ...), plus `profile-<profile>` and `model-<model id>` for the
+  model the task runs with (`profile-small` holds the small models' working method; large models get none). The foreman
+  adds one after each correction (`hank lesson`).
 - **Report**: a short markdown report printed at the end (status, model summary, check results, changed files,
   local token usage). It is the only thing the foreman needs to read.
 

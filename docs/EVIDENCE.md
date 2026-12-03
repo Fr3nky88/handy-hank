@@ -36,6 +36,7 @@ How the numbers are measured:
 | 5 | model profiles (new module from 8 acceptance tests) | 60 | 67 | 2.13M / 136k | all 15 tests green, lint clean; size guard 1138 > 1130 accepted | none |
 | 6 | foreman messages, events, `watch`, `status` (2 stopped attempts, then 4 stages) | 156 | 121 | 2.82M / 231k | all 20 tests green, lint clean; stages 2 and 3 closed with `finish` | rewrote `status`/`watch` (112 → 66 lines) and the event code; two setup faults of the foreman's fixed |
 | 7 | small-model aids: edit feedback and parse guard, closest match, bash-edit reminder, per-model `extra_body` and `send_reasoning` (2 stages) | 44 | 14 | 0.73M / 26k | 27 tests green; both stages closed with `finish` | made the code shorter (parse table, edit snippet, reasoning filter); added the missing-argument check |
+| 8 | lessons per profile and per model; the small profile's working method as a lesson (1 stage, `send_reasoning` on) | 19 | 4 | 0.27M / 6k | 33 tests green; closed with `finish` | restored the lesson's list markers; model resolved before any setup, with a one-line error for an unknown name |
 
 ## Per-run data (how the worker model behaves)
 
@@ -56,6 +57,7 @@ inkling-2-mini; other models will be added as they are tried.
 | 6 stage 4 of 4, **no sandbox** | 30 | 28 | 1 | 22.8k | 2,754 | 14 s | 3 | bash 13, read_file 10, edit_file 5, update_plan 2 |
 | 7 stage A of 2 (how-to-work header) | 19 (finished) | 17 | 0 | 14.2k | 776 | 14 s | 0 | bash 6, edit_file 6, read_file 2, update_plan 2, run_checks 2, finish 1 |
 | 7 stage B of 2 (how-to-work header) | 25 (finished) | 23 | 0 | 21.2k | 568 | 12 s | 0 | edit_file 9, bash 7, read_file 5, update_plan 2, run_checks 1, finish 1 |
+| 8 (how-to-work header, `send_reasoning` on) | 19 (finished) | 19 | 0 | 14.0k | 298 | 7 s | 0 | bash 10, edit_file 3, update_plan 3, write_file 1, run_checks 1, finish 1 |
 
 Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
 model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
@@ -67,6 +69,11 @@ steps; the other 11 went to a fault of the foreman's setup (`PYTHONPATH` leaking
 Task 7 added a short "how to work" header to each stage (plan first with `update_plan`, put the code in `edit_file`, one
 item at a time, never undo a done item): both stages finished on their own in 19 and 25 steps, 7 minutes each, with no
 slow step, and `edit_file` became the most used tool (9 of 25 in stage B).
+Task 8 was the first run with `send_reasoning: true` (16 of 19 replies carried their reasoning back, 12.7k
+characters): ~300 generated tokens per request against 568-776 in task 7, a median of 7 s per step against 12-14 s,
+no slow step in either, and a lower `edit_file` share (3 of 19 steps, plus one `write_file`, against 6-9 of 19-25),
+since this task had only three small edits and half of its `bash` calls were whole-file reads with `cat`. One small
+run, so a hint, not a result: the next runs, without the header in the spec, will tell more.
 
 ## Saving on the paid foreman, per task
 
