@@ -37,6 +37,7 @@ def report(run, st):
             "search": "WEB SEARCH REQUESTED (by the foreman)",
             "stop": "STOPPED BY THE FOREMAN",
             "error": "MODEL SERVER ERROR",
+            "interrupted": "INTERRUPTED",
         }.get(st.get("question_kind"), "INPUT NEEDED FROM THE FOREMAN")
         lines += ["", f"## {kind}", st["question"], f"\nAnswer with: hank resume {run.id} --answer-file <file>"]
     txt = "\n".join(lines)

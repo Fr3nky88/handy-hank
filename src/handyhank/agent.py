@@ -20,6 +20,7 @@ NEUTRAL = {"bash_output", "update_plan"}  # neither exploring nor progress
 NO_TOOL = "You did not call any tool. Call the right tool for the next step (or finish)."
 CUT = "Your reply was cut off because it was too long. Think less and call a tool now."
 PAUSED = "Not executed: paused."
+INTERRUPTED = "Interrupted: the run was stopped before this call finished."
 MAX_NO_TOOL = 15
 TOKENS_PER_CHAR = 0.3  # first guess; replaced by the ratio the server reports after each request
 
@@ -50,6 +51,15 @@ def answer_pause(st: dict, answer: str) -> None:
         st["messages"].append({"role": "user", "content": head + answer})
     st.pop("question", None)
     st.update(status="running", since_progress=0)
+
+
+def answer_open_calls(messages: list, text: str) -> None:
+    """Give a result to the tool calls of the last assistant message that have none yet (after an interrupt)."""
+    last = max(i for i, m in enumerate(messages) if m["role"] != "tool")
+    done = {m["tool_call_id"] for m in messages[last + 1 :]}
+    for c in messages[last].get("tool_calls", []):
+        if c.get("id", "") not in done:
+            messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": text})
 
 
 def size(messages: list) -> int:
@@ -302,6 +312,10 @@ class Agent:
                 st.update(status="max_steps", checks=run_checks(self.spec, self.wt)[1])
         except Pause as p:  # from llm: the model server still fails after the retries
             st.update(status="needs_input", question=p.question, question_kind=p.kind)
+        except KeyboardInterrupt:  # Ctrl-C or SIGTERM: a pause the foreman can resume
+            answer_open_calls(st["messages"], INTERRUPTED)
+            question = 'The run was interrupted (Ctrl-C or SIGTERM). `hank resume <id> "go on"` continues it.'
+            st.update(status="needs_input", question=question, question_kind="interrupted")
         finally:
             self.run.save(st)
             self.box.stop_all()

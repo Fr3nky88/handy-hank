@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -175,6 +176,7 @@ def finish_and_exit(run, st):
 
 
 def guarded(run, st):
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # SIGTERM pauses like Ctrl-C
     try:
         Agent(run, st).loop()
     except Exception as e:
