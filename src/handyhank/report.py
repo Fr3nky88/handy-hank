@@ -32,9 +32,11 @@ def report(run, st):
     if untracked.strip():
         lines.append("new files: " + ", ".join(untracked.split()[:30]))
     if st["status"] == "needs_input":
-        kind = {"question": "QUESTION FOR THE FOREMAN", "search": "WEB SEARCH REQUESTED (by the foreman)"}.get(
-            st.get("question_kind"), "INPUT NEEDED FROM THE FOREMAN"
-        )
+        kind = {
+            "question": "QUESTION FOR THE FOREMAN",
+            "search": "WEB SEARCH REQUESTED (by the foreman)",
+            "stop": "STOPPED BY THE FOREMAN",
+        }.get(st.get("question_kind"), "INPUT NEEDED FROM THE FOREMAN")
         lines += ["", f"## {kind}", st["question"], f"\nAnswer with: hank resume {run.id} --answer-file <file>"]
     txt = "\n".join(lines)
     Path(run.dir, "report.md").write_text(txt)

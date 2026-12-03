@@ -40,8 +40,13 @@ def new_state(spec: dict, wt: str, run) -> dict:
 
 def answer_pause(st: dict, answer: str) -> None:
     """Deliver the foreman's answer to a paused run as the result of the pending tool call."""
-    head = "SEARCH RESULTS (from the foreman):\n" if st.pop("question_kind", "") == "search" else "FOREMAN ANSWER:\n"
-    st["messages"].append({"role": "tool", "tool_call_id": st.pop("pending_call", ""), "content": head + answer})
+    kind = st.pop("question_kind", "")
+    if kind == "stop":
+        # no pending tool call: the answer is a plain user message
+        st["messages"].append({"role": "user", "content": "FOREMAN ANSWER:\n" + answer})
+    else:
+        head = "SEARCH RESULTS (from the foreman):\n" if kind == "search" else "FOREMAN ANSWER:\n"
+        st["messages"].append({"role": "tool", "tool_call_id": st.pop("pending_call", ""), "content": head + answer})
     st.pop("question", None)
     st.update(status="running", since_progress=0)
 
@@ -177,6 +182,11 @@ class Agent:
 
     def turn(self) -> None:
         """One model request and the tool calls it asks for."""
+        stop = os.path.join(self.run.inbox, "stop")
+        if os.path.exists(stop):
+            os.remove(stop)
+            self.st.update(status="needs_input", question="Stopped by the foreman.", question_kind="stop")
+            return
         self.deliver_notes()
         st, msgs = self.st, self.st["messages"]
         m = self.model
