@@ -34,7 +34,7 @@ def new_state(spec: dict, wt: str, run) -> dict:
     """Fresh run state: the task, counters and the first two messages."""
     return {
         "spec": spec, "wt": wt, "status": "running", "started": time.time(), "base_commit": head_commit(wt),
-        "step": 0, "no_tool": 0, "since_progress": 0, "ring": [],
+        "step": 0, "segment": 1, "score": run_checks(spec, wt)[2], "no_tool": 0, "since_progress": 0, "ring": [],
         "tokens": {"prompt": 0, "completion": 0, "requests": 0},
         "messages": [
             {"role": "system", "content": system_prompt(spec, wt, run.tmp)},
@@ -45,7 +45,10 @@ def new_state(spec: dict, wt: str, run) -> dict:
 
 def answer_pause(st: dict, answer: str) -> None:
     """Deliver the foreman's answer: the result of the pending tool call, or a user message if none is pending."""
-    head = "SEARCH RESULTS (from the foreman):\n" if st.pop("question_kind", "") == "search" else "FOREMAN ANSWER:\n"
+    kind = st.pop("question_kind", "")
+    head = "SEARCH RESULTS (from the foreman):\n" if kind == "search" else "FOREMAN ANSWER:\n"
+    if kind == "budget":
+        st["segment"] += 1  # the answer grants one more segment
     if "pending_call" in st:
         st["messages"].append({"role": "tool", "tool_call_id": st.pop("pending_call"), "content": head + answer})
     else:
@@ -126,6 +129,7 @@ class Agent:
         self.max_steps = int(lim["max_steps"])
         self.max_explore = lim["max_explore"]
         self.plan_every = int(lim["plan_every"])
+        self.max_segments = int(lim["max_segments"])
         self.stall = {k: lim[k] for k in STALL}
         self.tools = tools_of(self.box, self)
         if not self.model["vision"]:
@@ -162,7 +166,7 @@ class Agent:
     @tool
     def finish(self, summary: Annotated[str, "what you did and why, and what you could not verify"]) -> str:
         """Close the task. The acceptance checks are run again: if they fail, finish is refused."""
-        ok, result = run_checks(self.spec, self.wt)
+        ok, result, _ = run_checks(self.spec, self.wt)
         if not ok:
             return "FINISH REFUSED: checks fail.\n" + result
         raise Finished(summary, result)
@@ -192,7 +196,7 @@ class Agent:
         st = self.st
         if name not in NEUTRAL:
             st["since_progress"] = st["since_progress"] + 1 if name in EXPLORE else 0
-        note = f"\n\n[step {st['step']} of {self.max_steps}]"
+        note = f"\n\n[step {st['step']} of {st['segment'] * self.max_steps}]"
         if st.get("plan") and st["step"] % self.plan_every == 0:
             note += "\nYOUR PLAN:\n" + st["plan"]
         if st["since_progress"] >= 10 and (self.max_explore is None or st["since_progress"] < self.max_explore):
@@ -317,10 +321,30 @@ class Agent:
         question = f"Hank is stuck: it {d}, also after a warning. Last actions:\n{last}"
         st.update(status="needs_input", question=question, question_kind="stall")
 
+    def end_segment(self) -> None:
+        """Out of steps: one more segment if the checks improved (up to the cap), else a pause for the foreman."""
+        st, before = self.st, self.st["score"]
+        _, checks, st["score"] = run_checks(self.spec, self.wt)
+        if st["score"] > before and st["segment"] < self.max_segments:
+            st["segment"] += 1
+            self.run.event("budget", segment=st["segment"], before=before, after=st["score"])
+            st["messages"].append({"role": "user", "content": f"Budget extended: {self.max_steps} more steps."})
+            return
+        why = (
+            "the checks did not improve"
+            if st["score"] <= before
+            else f"the cap of {self.max_segments} segments is reached"
+        )
+        question = (
+            f"Out of steps: segment {st['segment']} used its {self.max_steps} steps and {why}. "
+            f'`hank resume <id> "..."` grants one more segment. Last checks:\n{checks}'
+        )
+        st.update(status="needs_input", question=question, question_kind="budget")
+
     def loop(self) -> None:
         st = self.st
         try:
-            while st["status"] == "running" and st["step"] < self.max_steps:
+            while st["status"] == "running":
                 if st["no_tool"] >= MAX_NO_TOOL:
                     st.update(  # a pause, not a failure: the foreman can redirect it and resume
                         status="needs_input",
@@ -328,11 +352,12 @@ class Agent:
                         question_kind="stall",
                     )
                     break
+                if st["step"] >= st["segment"] * self.max_steps:
+                    self.end_segment()
+                    continue
                 self.turn()
                 self.check_stall()
                 self.run.save(st)
-            if st["status"] == "running":
-                st.update(status="max_steps", checks=run_checks(self.spec, self.wt)[1])
         except Pause as p:  # from llm: the model server still fails after the retries
             st.update(status="needs_input", question=p.question, question_kind=p.kind)
         except KeyboardInterrupt:  # Ctrl-C or SIGTERM: a pause the foreman can resume

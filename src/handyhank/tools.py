@@ -402,7 +402,8 @@ class Toolbox:
 
 
 def run_checks(spec, wt):
-    res, ok = [], True
+    """Run the spec's checks: (all passed, the results as text, a score: checks passing minus error lines)."""
+    res, ok, score = [], True, 0
     opts = dict(shell=True, cwd=wt, capture_output=True, text=True, env=task_env())
     for c in spec.get("checks", []):
         t = time.time()
@@ -414,10 +415,11 @@ def run_checks(spec, wt):
         good = rc == 0
         ok &= good
         if good:
+            score += 1
             res.append(f"[{c['name']}] OK ({round(time.time() - t)}s)")
         else:
-            errs = [
-                line for line in out.splitlines() if re.search(r"error|Error|ERROR|FAIL|Undefined|Exception", line)
-            ][:60]
-            res.append(f"[{c['name']}] FAILED rc={rc}\n" + "\n".join(errs) + "\n--- last lines:\n" + tail(out, 25))
-    return ok, cut("\n\n".join(res) or "(no checks defined)", 12000)
+            errs = [line for line in out.splitlines() if re.search(r"error|Error|ERROR|FAIL|Undefined|Exception", line)]
+            metric = re.search(c["metric"], out) if c.get("metric") else None  # a number where lower is better
+            score -= float(metric.group(1)) if metric else len(errs)
+            res.append(f"[{c['name']}] FAILED rc={rc}\n" + "\n".join(errs[:60]) + "\n--- last lines:\n" + tail(out, 25))
+    return ok, cut("\n\n".join(res) or "(no checks defined)", 12000), score

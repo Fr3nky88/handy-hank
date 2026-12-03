@@ -8,9 +8,9 @@ import urllib.request
 STALL = {"stall_repeat": 4, "stall_error": 3, "stall_monologue": 3, "stall_pingpong": 6}  # OpenHands' defaults
 
 PROFILES = {
-    "small": {"max_steps": 50, "max_explore": 12, "plan_every": 8, **STALL},
-    "medium": {"max_steps": 100, "max_explore": 25, "plan_every": 15, **STALL},
-    "large": {"max_steps": 200, "max_explore": None, "plan_every": 30, **STALL},
+    "small": {"max_steps": 50, "max_explore": 12, "plan_every": 8, "max_segments": 4, **STALL},
+    "medium": {"max_steps": 100, "max_explore": 25, "plan_every": 15, "max_segments": 4, **STALL},
+    "large": {"max_steps": 200, "max_explore": None, "plan_every": 30, "max_segments": 4, **STALL},
 }
 
 
