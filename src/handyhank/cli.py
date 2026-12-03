@@ -1,6 +1,6 @@
 """hank — CLI for Handy Hank (argparse).
 
-Subcommands: run, resume, report, list, lesson, cost, mcp, init.
+Subcommands: run, resume, say, report, status, watch, list, lesson, stats, cost, mcp, init.
 Exit codes: 0 done, 3 paused for the foreman (a question, out of steps, a stall, a server error), 1 failed.
 """
 
@@ -22,7 +22,7 @@ from .models import resolve
 from .prompts import detect_topics
 from .report import report
 from .run import Run
-from .stats import read_events, run_stats, table
+from .stats import cost, newest_session, read_events, run_stats, table
 
 EXIT = {"done": 0, "needs_input": 3}
 
@@ -170,6 +170,14 @@ def cmd_stats(a):
     print("\n".join(map(json.dumps, rows)) if a.json else table(rows))
 
 
+def cmd_cost(a):
+    paths = a.paths or newest_session(os.getcwd())
+    if not paths:
+        sys.exit(f"hank cost: no Claude Code session for {os.getcwd()}")
+    total = cost(paths, a.since, a.until)
+    print(json.dumps(total) if a.json else table([total]))
+
+
 def cmd_stub(a):
     sys.exit(f"hank {a.cmd}: not implemented yet (TODO)")
 
@@ -233,7 +241,12 @@ def main():
     p.add_argument("ids", nargs="*")
     p.add_argument("--json", action="store_true", help="one JSON line per run")
     p.set_defaults(func=cmd_stats)
-    sub.add_parser("cost", help="foreman-side cost ledger (TODO)").set_defaults(func=cmd_stub)
+    p = sub.add_parser("cost", help="the foreman's tokens from its session logs (default: the newest here)")
+    p.add_argument("paths", nargs="*")
+    p.add_argument("--since", default="", help="ISO time in UTC, e.g. 2026-12-03T05:00")
+    p.add_argument("--until", default="", help="ISO time in UTC (excluded)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_cost)
     sub.add_parser("mcp", help="MCP stdio server (TODO)").set_defaults(func=cmd_stub)
     p = sub.add_parser("init", help="install the skill for an agent (TODO)")
     p.add_argument("--agent")

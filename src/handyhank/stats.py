@@ -1,9 +1,13 @@
 """Evidence: per-run numbers (`hank stats`) and the foreman's own tokens from its session logs (`hank cost`)."""
 
 import json
+import re
 import statistics
 from collections import Counter
 from pathlib import Path
+
+USAGE = {"input": "input_tokens", "cache_write": "cache_creation_input_tokens",
+         "cache_read": "cache_read_input_tokens", "output": "output_tokens"}  # fmt: skip
 
 
 def read_events(d):
@@ -44,3 +48,35 @@ def table(rows):
     lines = [list(rows[0]) if rows else [], *[[cell(v) for v in r.values()] for r in rows]]
     widths = [max(len(c[i]) for c in lines) for i in range(len(lines[0]))]
     return "\n".join("  ".join(v.ljust(w) for v, w in zip(c, widths, strict=True)).rstrip() for c in lines)
+
+
+def claude_code_calls(path):
+    """(message id, ISO timestamp, usage) of each API call in a Claude Code session log; a call can span lines."""
+    for line in Path(path).read_text().splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:  # a line still being written
+            continue
+        m = e.get("message")
+        if e.get("type") == "assistant" and isinstance(m, dict) and m.get("usage"):
+            yield m.get("id"), e.get("timestamp", ""), m["usage"]
+
+
+def cost(paths, since="", until=""):
+    """Token usage in the foreman's session logs, each API call once, with since <= timestamp < until (ISO, UTC)."""
+    total, seen = dict.fromkeys(["calls", *USAGE], 0), set()
+    for path in paths:
+        for mid, ts, usage in claude_code_calls(path):
+            if mid not in seen and since <= ts and (not until or ts < until):
+                seen.add(mid)
+                total["calls"] += 1
+                for k, name in USAGE.items():
+                    total[k] += usage.get(name, 0)
+    return total
+
+
+def newest_session(cwd):
+    """The newest Claude Code session log of the project in `cwd`, with its subagents' logs ([] if there is none)."""
+    folder = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd)
+    newest = max(folder.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, default=None)
+    return [newest, *sorted(newest.with_suffix("").glob("subagents/*.jsonl"))] if newest else []
