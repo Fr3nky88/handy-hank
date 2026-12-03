@@ -70,7 +70,8 @@ instead of `edit_file`, and it plans for minutes when a task has many items. Oth
 - **Decomposition**: Claude Code's TodoWrite and OpenHands' task tracker keep one item in progress; Aider's
   architect/editor split helps even weak pairs; long multi-step turns fail beyond ~6 steps without reasoning (Sinha et
   al. 2025); splitting only when the executor fails works best (ADaPT); but drip-feeding requirements hurts (Laban et
-  al.), so each stage is a complete, self-contained spec. Hank: staged specs with at most 3 items per stage.
+  al.), so each stage is a complete, self-contained spec. Hank: staged specs (`steps:`, see "Long tasks: checkpoints")
+  with at most 3 items per step.
 
 Sources: Anthropic extended thinking docs; OpenAI reasoning guide and Harmony cookbook; DeepSeek thinking-mode guide;
 OpenHands `model_features.py` and task tracker; MiniMax M2 interleaved thinking note; llama.cpp server README; LM
@@ -181,10 +182,36 @@ The user-facing surface stays tiny: install, point Hank at a model, use it. Hist
 
 ## Long tasks: checkpoints
 
-Small local models lose track on long tasks and context windows are small (e.g. 64k). Hank works in **segments**:
-when a segment reaches the profile's segment length or the conversation reaches a fraction of the model's context, Hank asks the model
-(one call, no tools) for a **progress summary** (done, current state, remaining, open problems, key facts learned),
-then restarts the conversation from `[system, task, summary, current plan]`.
+Small local models lose track on long tasks and context windows are small (e.g. 64k). A **checkpoint** restarts the
+conversation from the system prompt and a new first message that says what is done, instead of the whole history.
+
+**Staged specs** (task 9d). A spec may list `steps:`, each with a `goal` and optional `checks` (same format as the
+spec's); field evidence says at most 3 self-contained items per step (EVIDENCE, task 6). The first message shows the
+task's goal, a `Done:` list (the summaries of the finished steps), `STEP k of n` with the current step's goal, and a
+`Next:` list (the first line of each later step's goal). `run_checks` and `finish` use the current step's checks; on
+the last step, its checks and the spec's. When `finish` passes on a step that is not the last, its summary is kept
+(`steps_done` in the state, a `step_done` event) and the conversation restarts as `[system, first message at the next
+step]`: the old tool results are dropped, the work stays on disk, the plan is cleared. The run's step counter and
+budget segments keep counting across steps (a fresh budget per step would need a second counter): a finished step
+counts as progress, so the segment in which it happens ends with an extension, and the next baseline score is taken
+then, with the new step's checks. `hank status`, the report and `hank watch` show the step. A spec without `steps:`
+works as before. Steps are for work that does not fit one stage: on a tiny task the restart costs more than it saves
+(the model reads the files again; EVIDENCE, task 9d field test).
+
+```yaml
+goal: Notes are saved under file names made from their titles.
+steps:
+  - goal: Add slugify(title) to a new module textutil.py, with unittest tests.
+    checks: [{name: slugify, cmd: python3 -m unittest -q test_textutil}]
+  - goal: note_path(title) in notes.py uses slugify; a test for it in test_notes.py.
+checks: [{name: all-tests, cmd: python3 -m unittest -q}]   # run when the last step finishes
+```
+
+**Segments with a model-written summary** (not built yet): when a segment reaches the profile's segment length or the
+conversation reaches a fraction of the model's context, Hank asks the model (one call, no tools) for a **progress
+summary** (done, current state, remaining, open problems, key facts learned), then restarts the conversation from
+`[system, task, summary, current plan]`. A staged spec gets its summaries from `finish`, so this is the same restart
+with the summary asked for at the end of a segment.
 
 **Runs should not fail.** A run ends as `done` or as a resumable pause (`needs_input` with a summary and a question for
 the foreman); `hank resume` continues it. Step budget, stalls, interrupts (Ctrl-C, SIGTERM) and transient server

@@ -40,6 +40,7 @@ How the numbers are measured:
 | 9a | runs that do not fail: server errors retried then a pause, Ctrl-C and SIGTERM a pause, the answer a user message when no call is pending (2 stages, working method only in the lesson) | 47 | 9 | 0.80M / 13k | 39 tests green; both stages closed with `finish` | one loop made plainer (`answer_open_calls`) |
 | 9b | stall detection (four loop patterns, a warning, then a pause; thresholds per profile) (2 stages, working method as HOW TO WORK in the task message) | 51 | 18 | 1.21M / 28k | 48 tests green; both stages closed with `finish` | docstrings and one redundant line in `stall.py`; `check_stall` rewritten with early returns |
 | 9c | dynamic step budget: segments of `max_steps`, the checks scored at the end of each, one more segment while they improve (cap 4), else a pause; exit code 4 gone (2 stages; stage 2 run by the stage-1 runner) | 44 | 15 | 0.80M / 22k | 55 tests green; both stages closed with `finish` | restored the 60-line cap on a failing check's error lines, lost in a heredoc edit |
+| 9d | staged specs as checkpoints: `steps:` with their own checks, `finish` on a step restarts the conversation at the next one, a finished step counts as progress for the budget (2 stages, still split by hand) | 59 | 15 | 1.11M / 20k | 66 tests green; both stages closed with `finish` | none: both diffs equal to the foreman's reference |
 
 ## Per-run data (how the worker model behaves)
 
@@ -67,6 +68,10 @@ inkling-2-mini; other models will be added as they are tried.
 | 9b stage 2 of 2 (HOW TO WORK in the task message, stall detection on) | 19 (finished) | 16 | 0 | 19.6k | 424 | 10 s | 0 | edit_file 6, read_file 4, bash 4, update_plan 2, run_checks 2, finish 1 |
 | 9c stage 1 of 2 | 29 (finished) | 24 | 0 | 27.8k | 784 | 13 s | 1 | bash 19, edit_file 6, update_plan 2, run_checks 1, finish 1 |
 | 9c stage 2 of 2 (runner with the dynamic budget) | 15 (finished) | 11 | 0 | 12.5k | 263 | 10 s | 0 | edit_file 5, read_file 3, update_plan 2, bash 2, grep 1, run_checks 1, finish 1 |
+| 9d stage 1 of 2 | 35 (finished) | 35 | 0 | 26.9k | 423 | 8 s | 0 | bash 21, edit_file 10, update_plan 2, run_checks 1, finish 1 |
+| 9d stage 2 of 2 (runner with stage 1) | 24 (finished) | 14 | 0 | 11.9k | 369 | 16 s | 0 | edit_file 10, bash 9, update_plan 3, run_checks 1, finish 1 |
+| field test 9d: 2-step spec (`steps:`), toy repo | 21 (finished) | 21 | 0 | 5.6k | 254 | 6 s | 0 | bash 8, update_plan 4, write_file 2, edit_file 2, run_checks 2, finish 2, read_file 1 |
+| field test 9d: the same task as one spec | 16 (finished) | 16 | 0 | 6.3k | 230 | 6 s | 0 | bash 7, update_plan 3, write_file 2, edit_file 2, run_checks 1, finish 1 |
 
 Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
 model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
@@ -99,6 +104,17 @@ the read-only block never fired; the two slow steps (94 s and 246 s, 3.5k and 8.
 that reading, then it edited twice through python heredocs and put five `edit_file` calls in one turn, the largest
 batch so far. Stage 2 (three small edits) took 3 minutes with `edit_file` only. Both stages finished in their first
 segment, so the dynamic budget itself is not field-tested yet.
+Task 9d, stage 1, read for 7 steps (all `sed -n` through `bash`), then made every edit with `edit_file` (10) and
+closed at step 35, the last of its segment. Stage 2 made its first edit with a python heredoc, got the "change is
+kept" reminder, tried to undo it with `git checkout` (refused: git is read-only in the sandbox), undid it by hand
+and made the same edits again with `edit_file`, in two turns of five calls each: 24 steps in 14 requests, about ten
+of them for nothing. The field test ran a toy task (a `slugify` helper with its test, then its use in a second
+module) twice with the new runner: as a 2-step spec and as one spec. The checkpoint worked: `finish` on step 1 (at
+request 9, 6.8k prompt tokens) restarted the conversation, and request 10 began again at 3.3k with the step-1
+summary under Done. On a task this small the restart costs more than it saves: 21 steps against 16 (a second plan,
+the files read again after the restart, a second `run_checks` and `finish`), 117k tokens read against 102k, 2.8
+minutes against 1.9; the prompt per request was 12% smaller (5.6k against 6.3k, peak 7.4k against 8.6k). The
+saving should grow with the length of a step: the stages of tasks 6-9 averaged 12-29k prompt tokens per request.
 
 ## Saving on the paid foreman, per task
 
