@@ -36,6 +36,7 @@ def resolve(cfg, name=None):
         "context_tokens": None,
         "extra_body": {},
         "send_reasoning": False,
+        "retry_waits": [5, 20, 60],
         **base,
         **entry,
         "name": name,

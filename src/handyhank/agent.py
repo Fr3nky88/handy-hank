@@ -1,8 +1,10 @@
 """The agent loop: one Agent per run, tools by name, pause/finish via exceptions, state saved after every step."""
 
+import http.client
 import json
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Annotated
@@ -40,14 +42,12 @@ def new_state(spec: dict, wt: str, run) -> dict:
 
 
 def answer_pause(st: dict, answer: str) -> None:
-    """Deliver the foreman's answer to a paused run as the result of the pending tool call."""
-    kind = st.pop("question_kind", "")
-    if kind == "stop":
-        # no pending tool call: the answer is a plain user message
-        st["messages"].append({"role": "user", "content": "FOREMAN ANSWER:\n" + answer})
+    """Deliver the foreman's answer: the result of the pending tool call, or a user message if none is pending."""
+    head = "SEARCH RESULTS (from the foreman):\n" if st.pop("question_kind", "") == "search" else "FOREMAN ANSWER:\n"
+    if "pending_call" in st:
+        st["messages"].append({"role": "tool", "tool_call_id": st.pop("pending_call"), "content": head + answer})
     else:
-        head = "SEARCH RESULTS (from the foreman):\n" if kind == "search" else "FOREMAN ANSWER:\n"
-        st["messages"].append({"role": "tool", "tool_call_id": st.pop("pending_call", ""), "content": head + answer})
+        st["messages"].append({"role": "user", "content": head + answer})
     st.pop("question", None)
     st.update(status="running", since_progress=0)
 
@@ -70,8 +70,20 @@ def llm(m, messages: list, tools: list) -> dict:
         json.dumps({**body, "messages": outgoing, "tools": tools}).encode(),
         headers(m),
     )
-    with urllib.request.urlopen(req, timeout=m["timeout"]) as r:
-        return json.load(r)
+    for wait in [*m["retry_waits"], None]:
+        try:
+            with urllib.request.urlopen(req, timeout=m["timeout"]) as r:
+                return json.load(r)
+        except (OSError, http.client.HTTPException) as e:  # refused, dropped, timed out, HTTP errors
+            if isinstance(e, urllib.error.HTTPError) and e.code < 500:
+                raise  # the request itself is wrong: a retry would get the same answer
+            if wait is None:
+                raise Pause(
+                    f"The model server failed after {len(m['retry_waits'])} retries: {e}. Once it works again, "
+                    '`hank resume <id> "go on"` continues the run.',
+                    "error",
+                ) from e
+            time.sleep(wait)
 
 
 def compact(messages: list, limit: int = 150_000, target: float = 0.6) -> None:
@@ -288,6 +300,8 @@ class Agent:
                 self.run.save(st)
             if st["status"] == "running":
                 st.update(status="max_steps", checks=run_checks(self.spec, self.wt)[1])
+        except Pause as p:  # from llm: the model server still fails after the retries
+            st.update(status="needs_input", question=p.question, question_kind=p.kind)
         finally:
             self.run.save(st)
             self.box.stop_all()
