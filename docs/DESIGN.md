@@ -14,7 +14,8 @@ media (video, images, 3D through scripts and command-line tools), automation. It
 files, web, browser, vision); what is task-specific lives in lessons and checks, not in code:
 
 - the system prompt is generic; software-engineering guidance is the `software` lesson, which every code project gets
-  (a marker file such as `pyproject.toml` or `pom.xml` adds it next to `python` or `java`);
+  (a marker file such as `pyproject.toml`, `package.json` or `go.mod` adds it, next to `python`, `go` or `rust` for
+  a language's own marker);
 - **domain lessons** (`video`, `3d`, `docs`, `data`, `research`, ...) name the usual tools and how to verify the result;
   picked by `topics:` in the spec (detection from the files is only for code so far);
 - **checks for non-code work**: objective ones first (the file exists and parses, duration and size with `ffprobe`,
@@ -36,7 +37,7 @@ files, web, browser, vision); what is task-specific lives in lessons and checks,
 - **Questions**: when Hank needs a decision or a fact, `ask_foreman` pauses the run (exit code 3). The foreman answers
   with `hank resume <id> --answer-file f`. No polling.
 - **Lessons**: short facts in `lessons/<topic>.md` (user dir overrides package defaults), injected in the system
-  prompt by detected topic (angular, java, node, python, ...), plus `profile-<profile>` and `model-<model id>` for the
+  prompt by topic (the spec's `topics:`, else detected: python, go, rust, software), plus `profile-<profile>` and `model-<model id>` for the
   model the task runs with (`profile-small` holds the small models' working method; large models get none). The foreman
   adds one after each correction (`hank lesson`).
 - **Report**: a short markdown report printed at the end (status, model summary, check results, changed files,
@@ -86,7 +87,7 @@ Same kinds of tools a frontier coding agent has, nothing domain-specific (domain
 |---|---|
 | `bash` | runs inside the sandbox, cwd = project |
 | `bash_background`, `bash_output`, `kill_process` | servers/watchers for tests; killed when the run ends or pauses |
-| `read_file`, `write_file`, `edit_file`, `glob`, `grep` | writes confined to project, run tmp, declared extra dirs |
+| `read_file`, `write_file`, `edit_file`, `grep` | writes confined to project, run tmp, declared extra dirs |
 | `web_search` | backend: `searxng` (self-hosted), `brave` (API key file) or `foreman` (pauses, the foreman searches) |
 | `web_fetch` | any http(s) URL, HTML converted to text, long pages paged with `offset` |
 | `browser` | headless Chrome via Playwright: actions + accessibility tree + console/network errors + optional screenshot |
@@ -173,7 +174,7 @@ written then run, package install hooks, base64-encoded commands). That is why t
 
 - Shell tool: `bash` on Linux/macOS; on Windows Git Bash when present, otherwise `powershell` (the tool description
   tells the model which shell it is).
-- `grep`/`glob` implemented in Python (no external binaries); paths via `pathlib`.
+- `grep` implemented in Python (no external binaries); paths via `pathlib`.
 - Config, lessons, runs and history in the OS-standard places (`platformdirs`): `~/.config` / `~/.local/share` on Linux,
   `~/Library/Application Support` on macOS, `%APPDATA%` / `%LOCALAPPDATA%` on Windows.
 - Secret locations per OS (SSH/GPG keys, cloud CLIs, gh, git credentials, macOS Keychains, Windows Credential Manager
@@ -343,7 +344,7 @@ Codex `~/.codex/sessions`); other agents can report their usage manually (`hank 
 
 ```
 src/handyhank/
-  cli.py        # argparse CLI: run, resume, report, list, lesson, verdict, stats, cost, mcp, init
+  cli.py        # argparse CLI: run, resume, say, verdict, report, status, watch, list, lesson, stats, cost
   history.py    # track record, report card and adaptive autonomy
   config.py     # config loading: package defaults + ~/.config/handyhank/config.yml
   sandbox/      # backends: srt, bwrap, seatbelt, container, off

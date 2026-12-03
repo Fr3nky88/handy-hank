@@ -74,7 +74,7 @@ def test_a_client_error_fails_at_once(tmp_path, fake, spec):
 
 def test_ctrl_c_during_a_model_request_pauses(tmp_path, fake, spec):
     script, seen, before, url = fake
-    script += [reply([call("glob", pattern="*")])]
+    script += [reply([call("grep", pattern="*")])]
     procs = []
     before[0] = lambda: procs[0].send_signal(signal.SIGINT)  # Ctrl-C while the model is answering
     procs.append(hank(tmp_path, url, "run", spec, config=config(url), background=True))
@@ -95,7 +95,7 @@ def test_ctrl_c_during_a_model_request_pauses(tmp_path, fake, spec):
 def test_sigterm_during_a_tool_call_pauses_with_a_valid_conversation(tmp_path, fake, spec):
     script, seen, _, url = fake
     # two calls in one reply; the first sends SIGTERM to hank (its parent) and is still running when it arrives
-    script += [reply([call("bash", command="kill -TERM $PPID; exec sleep 5"), call("glob", pattern="*")])]
+    script += [reply([call("bash", command="kill -TERM $PPID; exec sleep 5"), call("grep", pattern="*")])]
     r = hank(tmp_path, url, "run", spec, config=config(url))
     assert r.returncode == 3, r.stdout + r.stderr
     assert "INTERRUPTED" in r.stdout

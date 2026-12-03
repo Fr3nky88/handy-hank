@@ -1,6 +1,6 @@
 """hank — CLI for Handy Hank (argparse).
 
-Subcommands: run, resume, say, report, status, watch, list, lesson, stats, cost, mcp, init.
+Subcommands: run, resume, say, verdict, report, status, watch, list, lesson, stats, cost.
 Exit codes: 0 done, 3 paused for the foreman (a question, out of steps, a stall, a server error), 1 failed.
 """
 
@@ -192,10 +192,6 @@ def cmd_cost(a):
     print(json.dumps(total) if a.json else table([total]))
 
 
-def cmd_stub(a):
-    sys.exit(f"hank {a.cmd}: not implemented yet (TODO)")
-
-
 def finish_and_exit(run, st):
     if st["status"] == "done" and st["spec"].get("commit"):
         subprocess.run(["git", "add", "-A"], cwd=st["wt"])
@@ -259,7 +255,7 @@ def main():
     p.set_defaults(func=cmd_watch)
     sub.add_parser("list", help="list tasks").set_defaults(func=cmd_list)
     p = sub.add_parser(
-        "lesson", help="add a lesson (general, a topic such as java or python, profile-small, model-<model id>)"
+        "lesson", help="add a lesson (general, a topic such as python or video, profile-small, model-<model id>)"
     )
     p.add_argument("topic")
     p.add_argument("text", nargs="+")
@@ -275,12 +271,6 @@ def main():
     p.add_argument("--until", default="", help="ISO time in UTC (excluded)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_cost)
-    sub.add_parser("mcp", help="MCP stdio server (TODO)").set_defaults(func=cmd_stub)
-    p = sub.add_parser("init", help="install the skill for an agent (TODO)")
-    p.add_argument("--agent")
-    p.add_argument("--scope")
-    p.add_argument("--write", action="store_true")
-    p.set_defaults(func=cmd_stub)
     a = ap.parse_args()
     a.func(a)
 

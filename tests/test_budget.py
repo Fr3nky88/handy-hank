@@ -14,7 +14,7 @@ ERRORS = {"name": "errors", "cmd": "cat errors.txt; test ! -s errors.txt"}  # pr
 
 def look(pattern):
     """A step that changes nothing (a different pattern each time, so the stall detector stays quiet)."""
-    return reply([call("glob", pattern=pattern)])
+    return reply([call("grep", pattern=pattern)])
 
 
 def fix(left):

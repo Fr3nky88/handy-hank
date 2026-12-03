@@ -17,15 +17,14 @@ TERMINAL = {
     False: "Temporary files: {rt}.\nThe terminal is not sandboxed: it runs with the user's permissions, so change only "
     "what the task needs.",
 }
-MARKERS = {
-    "angular.json": "angular",
-    "pom.xml": "java",
-    "build.gradle": "java",
-    "package.json": "node",
+MARKERS = {  # a marker file and its topic; every code project also gets the software lesson
     "pyproject.toml": "python",
     "requirements.txt": "python",
     "go.mod": "go",
     "Cargo.toml": "rust",
+    "package.json": "software",
+    "pom.xml": "software",
+    "build.gradle": "software",
 }
 
 
@@ -45,7 +44,7 @@ def lessons(topics):
 def detect_topics(wt):
     """Topics from the project's marker files; a code project also gets the software lesson."""
     found = [name for marker, name in MARKERS.items() if os.path.exists(os.path.join(wt, marker))]
-    return ["software", *dict.fromkeys(found)] if found else []
+    return list(dict.fromkeys(["software", *found])) if found else []
 
 
 def system_prompt(spec, wt, rt):

@@ -329,24 +329,11 @@ class Toolbox:
         return f"OK: edited {path} ({n if replace_all else 1} replacement(s))\n{numbered}"
 
     @tool
-    def glob(
-        self, pattern: Annotated[str, "glob pattern"], path: Annotated[str | None, "starting directory"] = None
-    ) -> str:
-        """Find files by pattern (e.g. **/*.ts)."""
-        base = self.path(path or ".")
-        hits = [
-            os.path.relpath(h, self.wt) if h.startswith(self.wt) else h
-            for h in glob.glob(os.path.join(base, pattern), recursive=True)
-            if "/node_modules/" not in h or "node_modules" in pattern + (path or "")
-        ]
-        return cut("\n".join(sorted(hits)[:400]) or "(no files)", 8000)
-
-    @tool
     def grep(
         self,
         pattern: Annotated[str, "extended regex"],
         path: Annotated[str | None, "file or directory"] = None,
-        glob: Annotated[str | None, "filename filter, e.g. *.java"] = None,
+        glob: Annotated[str | None, "filename filter, e.g. *.py"] = None,
     ) -> str:
         """Search a regex in files."""
         p = self.path(path or ".")

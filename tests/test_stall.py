@@ -65,7 +65,7 @@ def test_three_identical_replies_without_tool_calls_are_named(tmp_path, fake, sp
 
 def test_ping_pong_between_two_actions_is_named(tmp_path, fake, spec):
     script, seen, _, url = fake
-    script += [reply([call("glob", pattern="*.txt")]), reply([call("glob", pattern="*.md")])] * 3 + [WRITE, FINISH]
+    script += [reply([call("grep", pattern="*.txt")]), reply([call("grep", pattern="*.md")])] * 3 + [WRITE, FINISH]
     r = run(tmp_path, url, spec)
     assert r.returncode == 0, r.stdout + r.stderr
     assert seen[5]["messages"][-1]["role"] == "tool"

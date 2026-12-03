@@ -18,7 +18,7 @@ from .toolkit import Finished, Pause, schema, tool, tools_of
 from .tools import IMAGES, Toolbox, image_url, run_checks, work_state
 from .util import cut
 
-EXPLORE = {"read_file", "glob", "grep", "web_fetch", "web_search", "view_image"}  # read-only: count towards the block
+EXPLORE = {"read_file", "grep", "web_fetch", "web_search", "view_image"}  # read-only: count towards the block
 READS = re.compile(r"\s*(cat|head|tail|sed -n|grep|rg|ls|find|wc|tree)\b")  # bash commands that only read
 
 

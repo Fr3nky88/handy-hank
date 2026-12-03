@@ -40,7 +40,7 @@ def test_events_status_and_watch(tmp_path, fake, spec):
 def test_say_delivers_a_note_to_the_running_task(tmp_path, fake, spec):
     script, seen, before, url = fake
     script += [
-        reply([call("glob", pattern="*")]),
+        reply([call("grep", pattern="*")]),
         reply([call("write_file", path="hello.txt", content="hi\n")]),
         reply([call("finish", summary="ok")]),
     ]
@@ -55,7 +55,7 @@ def test_say_delivers_a_note_to_the_running_task(tmp_path, fake, spec):
 
 def test_stop_pauses_and_resume_continues(tmp_path, fake, spec):
     script, seen, before, url = fake
-    script += [reply([call("glob", pattern="*")])]
+    script += [reply([call("grep", pattern="*")])]
     before[0] = lambda: hank(tmp_path, url, "say", run_id(tmp_path), "--stop")
     r = hank(tmp_path, url, "run", spec)
     assert r.returncode == 3, r.stdout + r.stderr  # a resumable pause, not a failure

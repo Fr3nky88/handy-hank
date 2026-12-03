@@ -96,7 +96,7 @@ def test_pause_and_resume(tmp_path, llm, task):
 def test_out_of_steps_without_progress_pauses(tmp_path, llm, task):
     script, _, url = llm
     _, spec = task
-    script += [tool_call("glob", pattern=p) for p in "abcde"]  # varied: a loop would be a stall, not the budget
+    script += [tool_call("grep", pattern=p) for p in "abcde"]  # varied: a loop would be a stall, not the budget
     r = hank(tmp_path, url, "run", str(spec))
     assert r.returncode == 3, r.stdout + r.stderr  # the checks did not improve: a resumable pause, not exit 4
     assert "status: needs_input" in r.stdout
