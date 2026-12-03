@@ -24,6 +24,10 @@ files, web, browser, vision); what is task-specific lives in lessons and checks,
   project); the first message lists them, `finish` is refused while one is missing or empty (an automatic check run
   with the spec's checks, so on the last step of a staged spec), and the report lists them with their sizes. Not yet:
   a preview for images and a frame for videos in the report.
+- **a plain folder works like a repository**: without git, the first message lists the folder's files (hidden dirs,
+  `node_modules` and `__pycache__` skipped) and the report lists the files created or modified since the run started;
+- **numbers with a decimal point**: the task's commands and checks run with `LC_NUMERIC=C`, so `awk` and `printf` do
+  not print decimal commas in the user's locale (a spec's `env:` can set it back).
 
 - **Task spec** (YAML): goal, context, acceptance criteria, **automated checks**, limits. Written by the foreman.
 - **Run**: Hank executes a spec as an agent loop with native tool calling. State lives in
@@ -50,7 +54,7 @@ Same kinds of tools a frontier coding agent has, nothing domain-specific (domain
 | `web_search` | backend: `searxng` (self-hosted), `brave` (API key file) or `foreman` (pauses, the foreman searches) |
 | `web_fetch` | any http(s) URL, HTML converted to text, long pages paged with `offset` |
 | `browser` | headless Chrome via Playwright: actions + accessibility tree + console/network errors + optional screenshot |
-| `view_image` | only if `vision: true` (model loaded with its vision projector) |
+| `view_image` | only if `vision: true` (model loaded with its vision projector); `more_paths` puts several images side by side in one picture (Pillow), since only the latest image stays in the conversation |
 | `update_plan` | the model's own checklist, re-shown every 8 steps |
 | `run_checks`, `ask_foreman`, `finish` | see above |
 

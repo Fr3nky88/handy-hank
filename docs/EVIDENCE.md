@@ -42,6 +42,7 @@ How the numbers are measured:
 | 9c | dynamic step budget: segments of `max_steps`, the checks scored at the end of each, one more segment while they improve (cap 4), else a pause; exit code 4 gone (2 stages; stage 2 run by the stage-1 runner) | 44 | 15 | 0.80M / 22k | 55 tests green; both stages closed with `finish` | restored the 60-line cap on a failing check's error lines, lost in a heredoc edit |
 | 9d | staged specs as checkpoints: `steps:` with their own checks, `finish` on a step restarts the conversation at the next one, a finished step counts as progress for the budget (2 stages, still split by hand) | 59 | 15 | 1.11M / 20k | 66 tests green; both stages closed with `finish` | none: both diffs equal to the foreman's reference |
 | 10 | any task: generic system prompt, `software` lesson for code projects, `outputs:` listed in the first message, checked at `finish` and shown in the report (2 stages; the five domain lessons written by the foreman) | 37 | 8 | 0.41M / 10k | 76 tests green; both stages closed with `finish` | none: both diffs equal to the foreman's reference |
+| 11 | polish from task 10's field notes: a plain folder's files in the first message and its changed files in the report, `LC_NUMERIC=C` for the task's commands, `view_image` with `more_paths` side by side (2 stages) | 52 | 13 | 0.71M / 18k | 81 tests green; both stages closed with `finish` | none in Hank's code (both diffs equal to the reference); after the field tests, a `view_image` docstring and a video-lesson line naming `more_paths` |
 
 ## Per-run data (how the worker model behaves)
 
@@ -79,6 +80,11 @@ inkling-2-mini; other models will be added as they are tried.
 | field test 10: 3 s title video, plain folder (`topics: [video]`; stale `[general]` lesson) | 11 (finished) | 10 | 0 | 7.7k | 257 | 6 s | 0 | bash 6, update_plan 2, view_image 1, run_checks 1, finish 1 |
 | field test 10 again, data, clean runner | 18 (finished) | 17 | 0 | 8.1k | 398 | 7 s | 0 | bash 12, update_plan 2, write_file 1, view_image 1, run_checks 1, finish 1 |
 | field test 10 again, video, clean runner | 16 (finished) | 16 | 0 | 7.8k | 170 | 7 s | 0 | bash 7, view_image 5, update_plan 2, run_checks 1, finish 1 |
+| 11 stage A of 2 (plain folders, `LC_NUMERIC=C`) | 22 (finished) | 20 | 0 | 13.0k | 365 | 9 s | 0 | bash 11, edit_file 7, update_plan 2, run_checks 1, finish 1 |
+| 11 stage B of 2 (`view_image` with `more_paths`; runner with stage A) | 30 (finished) | 29 | 0 | 15.4k | 380 | 9 s | 0 | bash 24, update_plan 2, edit_file 2, run_checks 1, finish 1 |
+| field test 11: the title video again, plain folder, task-11 runner (`more_paths` in the schema only) | 16 (finished) | 16 | 0 | 8.3k | 212 | 7 s | 0 | bash 8, view_image 4, update_plan 2, run_checks 1, finish 1 |
+| field test 11b: the same, the `view_image` description says only the latest image stays | 29 (finished) | 29 | 0 | 7.7k | 160 | 6 s | 0 | view_image 15, bash 11, update_plan 1, run_checks 1, finish 1 |
+| field test 11c: the same, the video lesson names `more_paths` | 12 (finished) | 10 | 0 | 7.2k | 226 | 6 s | 0 | bash 7, update_plan 2, view_image 1, run_checks 1, finish 1 |
 
 Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
 model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
@@ -122,6 +128,11 @@ summary under Done. On a task this small the restart costs more than it saves: 2
 the files read again after the restart, a second `run_checks` and `finish`), 117k tokens read against 102k, 2.8
 minutes against 1.9; the prompt per request was 12% smaller (5.6k against 6.3k, peak 7.4k against 8.6k). The
 saving should grow with the length of a step: the stages of tasks 6-9 averaged 12-29k prompt tokens per request.
+Task 11 gave the exact code in both stages, and both diffs came out equal to the foreman's reference. Stage A read
+three files in one turn and made all its edits with `edit_file` (7). Stage B added a function through a python
+heredoc, then spent 12 steps (about 1.5 minutes) reading the same 22 lines again and again (`sed -n`, `cat -A`,
+`md5sum`, `wc -c`, a python `repr`) to copy them exactly into the `old` of one `edit_file` that replaced the whole
+method, which then worked at the first try; the stall detector did not fire, since each command was different.
 
 ## Non-code tasks (field tests)
 
@@ -134,6 +145,7 @@ check scripts; that is allowed, and a check that printed the answer would hand i
 |---|---|---|---|---|---|---|
 | data: revenue per region from a 20-row CSV, a Markdown summary and a bar chart | `summary.md`, `chart.png` | the four region totals and the overall total, the top region (South, 0.49 ahead of East), a valid PNG, inputs unchanged | 15 and 18 | 2.4 and 3.7 | 100k / 4.0k and 138k / 6.8k | both runs: all checks passed at the first `run_checks`; the chart is correct and readable |
 | video: a 3 s 1280x720 30 fps H.264 title card, white text on dark blue, fading in from black | `title.mp4` | codec, size and frame rate, duration (`ffprobe`); frames at 0.05 s and 2 s: a fade from black, text present, blue background | 11 and 16 | 1.6 and 2.0 | 77k / 2.6k and 124k / 2.7k | both runs: all checks passed at the first `run_checks`; the frame looks right |
+| the same video, task-11 runner, three runs (see below) | `title.mp4` | the same | 16, 29 and 12 | 2.3, 3.4 and 1.5 | 132k / 3.4k, 223k / 4.6k and 72k / 2.3k | all three: all checks passed at the first `run_checks` |
 
 What worked: both runs followed their lesson step by step. The data run tried `import pandas, matplotlib`, made a
 venv under `/tmp` and installed matplotlib (8 s), wrote the analysis as a script kept next to the outputs, and looked
@@ -155,6 +167,17 @@ give (the data lesson now says to use only the units given). In a plain folder t
 (the first step was `ls`) and the report's "Changed files" says "(no tracked changes)": the helper script it wrote is
 not listed, only the declared outputs are. Harder non-code tasks (3D, a web page, research), with more than one model,
 belong to the benchmark (roadmap, cost ledger and benchmark item).
+
+Task 11 fixed the plain folder and the image comparison; the video task then ran three more times, each in a new
+plain folder. The first message now lists the folder's files (`PROJECT FILES (folder)`), and the report lists
+`title.mp4` as created; the frames one run wrote into the folder and deleted later are not listed, as they should
+not be. The model still opened with `ls -la && cat check_frames.py`, to read the check. Comparing frames took three
+tries: with `more_paths` only in the tool's schema, the model looked at its two frames one at a time, four times in
+a row, then sampled pixels with PIL instead (16 steps); with the tool's description saying that only the latest image
+stays and how to compare, it alternated 15 times until the stall warning at step 26 (29 steps); with one line in the
+video lesson ("to compare frames, pass them in one call: view_image with path and more_paths"), it made one call with
+both frames and finished in 12 steps and 1.5 minutes. One run each, so a strong hint, not a result: this model
+follows a lesson's recipe, not a tool's description.
 
 ## Saving on the paid foreman, per task
 
@@ -186,6 +209,8 @@ acceptance tests of this kind and are not replayed.
 - **When confused it reasons at length** (task 5: empty replies after 7-10 minutes, ~4k generated tokens per request
   instead of ~700) and it cannot tell the foreman without stopping.
 - **A wrong acceptance test costs a lot**: task 5 lost ~20 minutes to a fixture bug of the foreman's.
+- **A new tool option goes unused until a lesson names it** (task 11 field tests): `view_image`'s `more_paths` was
+  used only once the video lesson said when to use it.
 
 ## What it saves
 
