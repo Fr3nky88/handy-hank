@@ -23,12 +23,14 @@ def build_argv(command, wt, tmp, extra_rw=(), env=None, allow_docker=False, extr
     for root in [wt, *extra_rw]:
         if os.path.exists(root):
             a += ["--bind", root, root]
-    gitfile = os.path.join(wt, ".git")
-    if os.path.isfile(gitfile):  # worktree: its git dir (index) must be writable for git add/status
+    gitfile = os.path.join(wt, ".git")  # git is read-only for the model: no checkout, stash or reset of anyone's work
+    if os.path.isdir(gitfile):
+        a += ["--ro-bind", gitfile, gitfile]
+    elif os.path.isfile(gitfile):  # a worktree: the .git file points to its git dir
         with open(gitfile) as f:
             gd = f.read().split("gitdir:", 1)[-1].strip()
         gd = gd if os.path.isabs(gd) else os.path.join(wt, gd)
-        a += ["--bind", gd, gd]
+        a += ["--ro-bind", gd, gd]
     for c in CACHE_DIRS:
         p = os.path.join(HOME, c)
         if os.path.isdir(p):

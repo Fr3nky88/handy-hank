@@ -34,7 +34,7 @@ def new_state(spec: dict, wt: str, run) -> dict:
     """Fresh run state: the task, counters and the first two messages."""
     return {
         "spec": spec, "wt": wt, "status": "running", "started": time.time(), "base_commit": head_commit(wt),
-        "step": 0, "no_tool": 0, "since_progress": 0, "seen": {}, "ring": [],
+        "step": 0, "no_tool": 0, "since_progress": 0, "ring": [],
         "tokens": {"prompt": 0, "completion": 0, "requests": 0},
         "messages": [
             {"role": "system", "content": system_prompt(spec, wt, run.tmp)},
@@ -190,15 +190,9 @@ class Agent:
     def note(self, name: str, args: dict) -> str:
         """Bookkeeping after a tool call, plus the reminders appended to its result."""
         st = self.st
-        key = name + json.dumps(args, sort_keys=True)
-        st["seen"][key] = st["seen"].get(key, 0) + 1
-        if st["seen"][key] >= 3:
-            self.run.event("anomaly", what="repeat", detail=f"{name} x{st['seen'][key]}")
         if name not in NEUTRAL:
             st["since_progress"] = st["since_progress"] + 1 if name in EXPLORE else 0
         note = f"\n\n[step {st['step']} of {self.max_steps}]"
-        if st["seen"][key] > 1:
-            note += f"\nWARNING: identical action already executed {st['seen'][key] - 1} time(s). Do not repeat it."
         if st.get("plan") and st["step"] % self.plan_every == 0:
             note += "\nYOUR PLAN:\n" + st["plan"]
         if st["since_progress"] >= 10 and (self.max_explore is None or st["since_progress"] < self.max_explore):
@@ -328,7 +322,11 @@ class Agent:
         try:
             while st["status"] == "running" and st["step"] < self.max_steps:
                 if st["no_tool"] >= MAX_NO_TOOL:
-                    st.update(status="failed", reason="too many replies without tool calls")
+                    st.update(  # a pause, not a failure: the foreman can redirect it and resume
+                        status="needs_input",
+                        question=f"{MAX_NO_TOOL} replies without a tool call: the model is not acting.",
+                        question_kind="stall",
+                    )
                     break
                 self.turn()
                 self.check_stall()

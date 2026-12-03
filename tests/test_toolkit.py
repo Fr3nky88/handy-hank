@@ -35,3 +35,13 @@ def test_task_env_does_not_leak_hanks_python_settings(monkeypatch):
     env = task_env({"PYTHONPATH": "set-by-the-spec"})
     assert env["PYTHONPATH"] == "set-by-the-spec"  # the spec's env may still set it
     assert "PYTHONPATH" not in task_env() and env["CI"] == "true"
+
+
+def test_the_sandbox_makes_git_read_only(tmp_path, monkeypatch):
+    from handyhank import config, sandbox
+
+    monkeypatch.setitem(config.CFG, "sandbox", True)
+    (tmp_path / ".git").mkdir()
+    argv = sandbox.build_argv("true", str(tmp_path), str(tmp_path / "tmp"))
+    git = str(tmp_path / ".git")
+    assert ["--ro-bind", git, git] == argv[argv.index(git) - 1 : argv.index(git) + 2]
