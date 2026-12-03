@@ -60,7 +60,7 @@ def test_a_cut_reply_keeps_the_tail_of_its_reasoning(tmp_path, fake, spec):
     *_, kept, nudge = seen[1]["messages"]
     assert kept["role"] == "assistant" and kept["content"].endswith("next: write hello.txt"), kept
     assert "START" not in kept["content"] and len(kept["content"]) <= 5000, "the whole reasoning was kept"
-    assert nudge["role"] == "user" and "continue from your notes" in nudge["content"].lower(), nudge
+    assert nudge["role"] == "user" and "stop analysing" in nudge["content"].lower(), nudge  # act, do not think on
     assert nudge["content"].startswith("HARNESS:"), "a message from Hank itself does not say so"
 
 

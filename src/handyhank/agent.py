@@ -31,7 +31,10 @@ def explores(name: str, args: dict) -> bool:
 NEUTRAL = {"bash_output", "update_plan"}  # neither exploring nor progress
 EDITS = {"edit_file", "write_file"}  # progress; any other call only when it changed a file of the work
 NO_TOOL = "HARNESS: You did not call any tool. Call the right tool for the next step (or finish)."
-CUT = "HARNESS: Your reply was cut off because it was too long. Continue from your notes above and call a tool now."
+CUT = (  # after a cut, act: more analysis is what overflowed the reply (3d-print, task 16a)
+    "HARNESS: Your reply was cut off because it was too long. Stop analysing: write your current draft to a file "
+    "now with write_file, even if unfinished, then run it; the checks will tell you what is wrong."
+)
 PAUSED = "Not executed: paused."
 INTERRUPTED = "Interrupted: the run was stopped before this call finished."
 MAX_NO_TOOL = 15
