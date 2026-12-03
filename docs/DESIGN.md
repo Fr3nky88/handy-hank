@@ -14,8 +14,7 @@ media (video, images, 3D through scripts and command-line tools), automation. It
 files, web, browser, vision); what is task-specific lives in lessons and checks, not in code:
 
 - the system prompt is generic; software-engineering guidance is the `software` lesson, which every code project gets
-  (a marker file such as `pyproject.toml`, `package.json` or `go.mod` adds it, next to `python`, `go` or `rust` for
-  a language's own marker);
+  (a marker file such as `pyproject.toml`, `package.json` or `go.mod` adds it, next to `python`, `web` or `go`);
 - **domain lessons** (`video`, `3d`, `docs`, `data`, `research`, ...) name the usual tools and how to verify the result;
   picked by `topics:` in the spec (detection from the files is only for code so far);
 - **checks for non-code work**: objective ones first (the file exists and parses, duration and size with `ffprobe`,
@@ -37,7 +36,7 @@ files, web, browser, vision); what is task-specific lives in lessons and checks,
 - **Questions**: when Hank needs a decision or a fact, `ask_foreman` pauses the run (exit code 3). The foreman answers
   with `hank resume <id> --answer-file f`. No polling.
 - **Lessons**: short facts in `lessons/<topic>.md` (user dir overrides package defaults), injected in the system
-  prompt by topic (the spec's `topics:`, else detected: python, go, rust, software), plus `profile-<profile>` and `model-<model id>` for the
+  prompt by topic (the spec's `topics:`, else detected: python, web, go, rust, software), plus `profile-<profile>` and `model-<model id>` for the
   model the task runs with (`profile-small` holds the small models' working method; large models get none). The foreman
   adds one after each correction (`hank lesson`).
 - **Report**: a short markdown report printed at the end (status, model summary, check results, changed files,
@@ -94,6 +93,12 @@ Same kinds of tools a frontier coding agent has, nothing domain-specific (domain
 | `view_image` | only if `vision: true` (model loaded with its vision projector); `more_paths` puts several images side by side in one picture (Pillow), since only the latest image stays in the conversation |
 | `update_plan` | the model's own checklist, re-shown every 8 steps |
 | `run_checks`, `ask_foreman`, `finish` | see above |
+
+**Tools by topic:** a tool can declare topics (`@tool(topics={...})`); a run sends the core tools plus the tools of its
+topics (the spec's `topics:`, else the detected ones, as for the lessons) and the ones the spec names in `tools:` (an
+unknown name stops `hank run` before any setup). The web tools belong to `research`; `browser` and the
+background-process trio to `web` and `server`. Unused schemas no longer go out with every request (EVIDENCE, "Tools by
+task type").
 
 A cut read (`bash` output over 12,000 characters, a first `read_file` that does not show the whole file) ends with
 the file's outline, the lines that define something with their numbers (`ast` for Python, a regex otherwise), so the

@@ -46,6 +46,7 @@ How the numbers are measured:
 | 12 | evidence pipeline, first half: `hank stats` (one row per run from `state.json` and `events.jsonl`) and `hank cost` (the foreman's tokens from its Claude Code session logs, each API call once) (2 stages) | 44 | 12 | 0.78M / 16k | 85 tests green; both stages closed with `finish` | none: both diffs equal to the foreman's reference |
 | 13 | the benchmark's local half: `bench/run.py` from 3 acceptance tests and a behavior checklist, **no code in the spec** (1 stage; the step-event fix and the six bench tasks written by the foreman) | 12 | 7 | 0.20M / 10k | 89 tests green at the first `run_checks`; closed with `finish` | cosmetic: a one-line skip message, a simpler run-id match, a file-safe model id, help texts, flushed progress lines |
 | 14 | judge checks (A); `hank verdict` and `hank stats --card` (B); field fixes: state before the baseline checks, a cut reply keeps its draft, only progress resets the reading block, a cut read ends with an outline (C) (a stopped unstaged attempt at A, then staged specs of 3, 2 and 3 steps) | 282 | 132 | 6.45M / 195k | 108 tests green; every step closed with `finish` | A: a failing judge skipped the next judge check, `judge()` and `image_url()` shortened; B: `card()` and `cmd_stats` shortened; C: the outline code rewritten shorter, the outline of a `read_file` only on a first read |
+| 15 | tools by task type (`@tool(topics=...)`, `pick()`, the spec's `tools:`), a resumed run saved at once, a budget extension saved at once (staged spec, 4 steps; the removals before it by the foreman) | 88 | 20 | 1.19M / 26k | 119 tests green; every step closed with `finish`; no steer | none (kept as is) |
 
 ## Per-run data (how the worker model behaves)
 
@@ -99,6 +100,7 @@ stage 2: 16 s per step against 8.8 s per request).
 | 14 stage B (`hank verdict`, `hank stats --card`; 2 steps) | 50 (finished) | 48 | 0 | 19.6k | 450 | 8.6 s | 0 | bash 38, edit_file 7, finish 2, run_checks 2, update_plan 1 |
 | 14 stage C (field fixes; 3 steps) | 100 (finished) | 99 | 0 | 23.3k | 671 | 10.0 s | 1 | bash 72, edit_file 20, finish 3, update_plan 3, ask_foreman 1, run_checks 1 |
 | 14, the bench data task with a chart judge | 18 (finished) | 18 | 0 | 9.1k | 266 | 6.3 s | 0 | bash 11, update_plan 2, view_image 2, write_file 1, run_checks 1, finish 1 |
+| 15 (tools by topic, two save fixes; 4 steps) | 88 (finished) | 82 | 0 | 14.5k | 316 | 7.6 s | 0 | bash 63, edit_file 16, finish 4, update_plan 3, run_checks 2 |
 
 Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
 model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
@@ -317,6 +319,23 @@ model                            runs  finished  paused  pass  fail  pass_rate  
                                  3     0         0       0     0                60                            2096794
 inkling (inkling-2-mini, small)  58    51        1       19    5     0.79       17.5          3.7             348847
 ```
+
+## Tools by task type (task 15)
+
+In 60 runs six tools were never called (web_search, web_fetch, browser, bash_background, bash_output, kill_process),
+yet their schemas went out with every request. Now a tool can declare topics, and a run sends the core tools plus
+those of its topics (the spec's `topics:`, else the detected ones; `package.json` marks a `web` project) and those
+the spec names in `tools:`. The `glob` tool was removed in the same task. Tool schemas per request, as JSON
+characters, a model without vision:
+
+| task | before (commit 0cdc3e5) | after |
+|---|---|---|
+| plain (no topics) | 16 tools, 6,169 chars | 9 tools, 3,475 chars |
+| `topics: [research]` | 16 tools, 6,169 chars | 11 tools, 4,083 chars |
+| `topics: [web]` (or a `package.json`) | 16 tools, 6,169 chars | 13 tools, 5,249 chars |
+
+A plain task saves 2,694 characters (44%), about 700 tokens, on every request: about 57k prompt tokens over a run of
+82 requests like task 15's own. The system prompt no longer names the optional tools.
 
 ## Saving on the paid foreman, per task
 
