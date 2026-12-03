@@ -148,7 +148,8 @@ max_parallel: 1               # concurrent runs; raise it for servers that batch
 
 | knob | small | medium | large |
 |---|---|---|---|
-| default `max_steps` | 50 | 100 | 200 |
+| steps per budget segment (`max_steps`) | 50 | 100 | 200 |
+| budget segments before a pause (`max_segments`) | 4 | 4 | 4 |
 | read-only streak before the block | 12 | 25 | off (warning only) |
 | plan reminder every | 8 steps | 15 steps | 30 steps |
 | segment length before a summary checkpoint | 30 steps | 60 steps | context-based only |
@@ -191,10 +192,14 @@ errors (connection refused or dropped, timeouts, HTTP 5xx, after retries with th
 and 60 s) all become pauses. `failed` is left for what cannot be resumed (a broken spec, a missing repo, an HTTP 4xx:
 the request itself is wrong). With no tool call pending, the foreman's answer reaches the model as a user message.
 
-**Dynamic budget instead of a fixed step limit.** The profile gives the initial budget (`max_steps`). When it runs out,
-the runner runs the checks once and compares them with the start of the segment (more checks passing, or fewer error
-lines; a check may give `metric: <regex>` with a number where lower is better). Improved → one more segment is granted;
-not improved → pause for the foreman. A hard cap (e.g. 4× the budget, plus a wall-clock limit) is only a safety net.
+**Dynamic budget instead of a fixed step limit.** `max_steps` (profile, overridable in the spec) is the budget of one
+segment. When it runs out, the runner runs the checks once and scores them: checks passing, minus the error lines of
+the failing ones (a check may give `metric: <regex>`, whose first group is a number where lower is better, used
+instead of its error lines). The score is compared with the one at the start of the segment (for the first segment,
+the checks run once when the run starts). Improved → one more segment (a `budget` event; the model is told "Budget
+extended: N more steps"); not improved, or `max_segments` (profile knob, 4) reached → a pause for the foreman
+(`question_kind: budget`, with the last check results), and `hank resume` grants one more segment. A spec without
+checks pauses at the end of its first segment. Not done yet: a wall-clock limit.
 
 **Stall detection**, modeled on OpenHands' StuckDetector (the idea, not its code); a flat step count cannot tell a
 stuck agent from a working one. Checked after every turn (`stall.py`) on a ring of the last steps (as many as the
@@ -232,7 +237,8 @@ Hank is agent-agnostic. The agent that coordinates ("the foreman") can be Claude
 Cursor, OpenCode, GitHub Copilot, Cline, Aider... Three layers, from universal to convenient:
 
 1. **CLI** (`hank run|resume|report|list|lesson|cost`): works with any agent that can run shell commands.
-   Reports go to stdout; exit codes signal done (0), needs input (3), out of steps (4), failure (1).
+   Reports go to stdout; exit codes signal done (0), paused for the foreman (3: a question, out of steps, a
+   stall, a server error), failure (1).
 2. **Agent Skill** (`skills/handy-hank/SKILL.md`, the open Agent Skills standard): one file that teaches the foreman
    when to delegate, how to write specs and the 3-5 calls workflow. Frontmatter uses only `name` and `description`
    for maximum portability; the body is agent-neutral ("you, the foreman"), never Claude-specific.
