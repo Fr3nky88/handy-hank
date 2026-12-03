@@ -1,7 +1,7 @@
 """hank — CLI for Handy Hank (argparse).
 
 Subcommands: run, resume, report, list, lesson, cost, mcp, init.
-Exit codes: 0 done, 3 needs input from the foreman, 4 step limit reached, 1 error.
+Exit codes: 0 done, 3 paused for the foreman (a question, out of steps, a stall, a server error), 1 failed.
 """
 
 import argparse
@@ -23,7 +23,7 @@ from .prompts import detect_topics
 from .report import report
 from .run import Run
 
-EXIT = {"done": 0, "needs_input": 3, "max_steps": 4}
+EXIT = {"done": 0, "needs_input": 3}
 
 
 def cmd_run(a):
@@ -134,9 +134,7 @@ def cmd_status(a):
     st = run.load()
     tk, steps = st["tokens"], [e for e in read_events(run) if e["kind"] == "step"][-5:]
     print(f"{run.id}  {st['spec'].get('title', '')}")
-    print(
-        f"status: {st['status']} | step {st['step']} of {st['spec'].get('max_steps', '?')} | model: {st.get('model')}"
-    )
+    print(f"status: {st['status']} | segment {st['segment']}, step {st['step']} | model: {st.get('model')}")
     print(
         f"{round((time.time() - st['started']) / 60, 1)} min | {tk['prompt']} tokens read, {tk['completion']} generated"
     )

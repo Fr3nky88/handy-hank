@@ -14,7 +14,9 @@ def report(run, st):
     stat = git("diff", "--stat", st.get("base_commit", "HEAD")) if st.get("base_commit") else ""
     untracked = git("ls-files", "--others", "--exclude-standard")
     tk = st["tokens"]
-    steps_line = f"steps: {st['step']} | minutes: {round((time.time() - st['started']) / 60, 1)}"
+    steps_line = (
+        f"steps: {st['step']} | segment {st['segment']} | minutes: {round((time.time() - st['started']) / 60, 1)}"
+    )
     if st.get("model"):
         steps_line += f" | model: {st['model']}"
     steps_line += f" | local model: {tk['requests']} requests, {tk['prompt']} tokens read, {tk['completion']} generated"
@@ -39,6 +41,7 @@ def report(run, st):
             "error": "MODEL SERVER ERROR",
             "interrupted": "INTERRUPTED",
             "stall": "STUCK IN A LOOP",
+            "budget": "STEP BUDGET USED",
         }.get(st.get("question_kind"), "INPUT NEEDED FROM THE FOREMAN")
         lines += ["", f"## {kind}", st["question"], f"\nAnswer with: hank resume {run.id} --answer-file <file>"]
     txt = "\n".join(lines)
