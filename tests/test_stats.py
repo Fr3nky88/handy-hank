@@ -66,6 +66,7 @@ def test_stats_gives_one_row_per_run_from_its_state_and_events(tmp_path):
         "status": "done",
         "steps": 4,
         "requests": 4,
+        "tokens": 4800,  # prompt + completion, judge tokens apart
         "minutes": 4.0,  # from the start to the last event
         "prompt_per_request": 1000,
         "generated_per_request": 200,
@@ -74,6 +75,7 @@ def test_stats_gives_one_row_per_run_from_its_state_and_events(tmp_path):
         "no_tool": 1,
         "tools": {"bash": 2, "edit_file": 1, "finish": 1},
         "finished": True,
+        "verdict": None,  # the foreman's, from hank verdict
         "judge_tokens": 0,  # the tokens of judge checks, apart from the run's own
     }
     # a run older than events.jsonl: what state.json has, the rest empty
@@ -155,3 +157,75 @@ def test_cost_without_paths_reads_the_newest_session_of_this_folder(tmp_path):
     assert json.loads(r.stdout) == {"calls": 2, "input": 5, "cache_write": 50, "cache_read": 500, "output": 5}
     r = hank(tmp_path, "cost", cwd=tmp_path)
     assert r.returncode != 0 and "no Claude Code session" in r.stderr
+
+
+def verdict_runs(tmp_path):
+    """Four runs of one model (done, done, paused, still running), one of another; minutes from their end events."""
+    tokens = {"prompt": 900, "completion": 100, "requests": 3}
+    for rid, status, step, secs in [("a", "done", 10, 600), ("b", "done", 20, 1200), ("c", "needs_input", 30, 1800)]:
+        state = {"model": "m (fake-model, small)", "status": status, "step": step, "tokens": tokens}
+        write_run(tmp_path, f"20261203-110000-{rid}", state, [{"t": T0 + secs, "kind": "end", "status": status}])
+    state = {"model": "m (fake-model, small)", "status": "running", "step": 1, "tokens": tokens}
+    write_run(tmp_path, "20261203-110000-e", state, [])
+    tokens = {"prompt": 80, "completion": 20, "requests": 1}
+    state = {"model": "big (other-model, large)", "status": "done", "step": 5, "tokens": tokens}
+    write_run(tmp_path, "20261203-110000-d", state, [{"t": T0 + 60, "kind": "end", "status": "done"}])
+
+
+def test_a_verdict_is_kept_in_the_state_and_as_an_event_and_a_new_one_replaces_it(tmp_path):
+    verdict_runs(tmp_path)
+    run = tmp_path / "runs" / "20261203-110000-a"
+    r = hank(tmp_path, "verdict", "20261203-110000-a", "fail", "had to fix the tests")
+    assert r.returncode == 0, r.stderr
+    state = json.loads((run / "state.json").read_text())
+    assert state["verdict"] == "fail" and state["verdict_note"] == "had to fix the tests"
+    r = hank(tmp_path, "verdict", "20261203-110000-a", "pass")
+    assert r.returncode == 0, r.stderr
+    state = json.loads((run / "state.json").read_text())
+    assert state["verdict"] == "pass" and "had to fix" not in json.dumps(state), "the old verdict was not replaced"
+    verdicts = [json.loads(line) for line in (run / "events.jsonl").read_text().splitlines()][1:]
+    assert [(e["kind"], e["verdict"], e["note"]) for e in verdicts] == [
+        ("verdict", "fail", "had to fix the tests"),
+        ("verdict", "pass", ""),
+    ]
+    row = json.loads(hank(tmp_path, "stats", "--json", "20261203-110000-a").stdout)
+    assert row["verdict"] == "pass"
+    assert row["minutes"] == 10.0, "a verdict given later counts in the run's minutes"
+
+
+def test_a_verdict_is_refused_for_a_running_run_an_unknown_run_or_another_word(tmp_path):
+    verdict_runs(tmp_path)
+    r = hank(tmp_path, "verdict", "20261203-110000-e", "pass")
+    assert r.returncode != 0 and "running" in r.stderr, r.stderr
+    assert "verdict" not in json.loads((tmp_path / "runs" / "20261203-110000-e" / "state.json").read_text())
+    assert hank(tmp_path, "verdict", "20261203-110000-x", "pass").returncode != 0
+    assert hank(tmp_path, "verdict", "20261203-110000-a", "good").returncode != 0
+    assert json.loads(hank(tmp_path, "stats", "--json", "20261203-110000-b").stdout)["verdict"] is None
+
+
+def test_the_report_card_has_one_row_per_model(tmp_path):
+    verdict_runs(tmp_path)
+    for rid, word in [("a", "pass"), ("b", "fail"), ("d", "pass")]:
+        assert hank(tmp_path, "verdict", f"20261203-110000-{rid}", word).returncode == 0
+    r = hank(tmp_path, "stats", "--card", "--json")
+    assert r.returncode == 0, r.stderr
+    big, small = [json.loads(line) for line in r.stdout.splitlines()]  # sorted by model
+    assert small == {
+        "model": "m (fake-model, small)",
+        "runs": 4,
+        "finished": 2,
+        "paused": 1,
+        "pass": 1,
+        "fail": 1,
+        "pass_rate": 0.5,  # among the runs with a verdict
+        "median_steps": 15,  # of 10, 20, 30, 1
+        "median_minutes": 20,  # of 10, 20, 30 (the running run has no events yet)
+        "tokens_per_run": 1000,  # the mean of prompt + completion
+    }
+    assert big == {"model": "big (other-model, large)", "runs": 1, "finished": 1, "paused": 0, "pass": 1, "fail": 0,
+                   "pass_rate": 1.0, "median_steps": 5, "median_minutes": 1, "tokens_per_run": 100}  # fmt: skip
+    r = hank(tmp_path, "stats", "--card", "20261203-110000-c")
+    assert r.returncode == 0, r.stderr
+    header, row = r.stdout.splitlines()
+    assert header.split()[:3] == ["model", "runs", "finished"] and "pass_rate" in header
+    assert row.startswith("m (fake-model, small)") and " 1 " in row, "the card does not take run ids"

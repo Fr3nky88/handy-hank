@@ -22,7 +22,7 @@ from .models import resolve
 from .prompts import detect_topics
 from .report import report
 from .run import Run
-from .stats import cost, newest_session, read_events, run_stats, table
+from .stats import card, cost, newest_session, read_events, run_stats, table
 
 EXIT = {"done": 0, "needs_input": 3}
 
@@ -83,6 +83,17 @@ def cmd_say(a):
         f.write(text)
     os.replace(tmp, os.path.join(run.inbox, f"{ns}.txt"))
     print(f"note queued for {a.id}")
+
+
+def cmd_verdict(a):
+    run = existing_run(a.id)
+    st = run.load()
+    if st["status"] == "running":
+        sys.exit(f"hank verdict: task {a.id} is still running")
+    st["verdict"], st["verdict_note"] = a.verdict, a.note
+    run.save(st)
+    run.event("verdict", verdict=a.verdict, note=a.note)
+    print(f"{a.id}: {a.verdict}")
 
 
 def cmd_report(a):
@@ -169,6 +180,7 @@ def cmd_stats(a):
             sys.exit(f"hank: no task {rid}")
     ids = a.ids or sorted(p.parent.name for p in Path(RUNS_DIR).glob("*/state.json"))
     rows = [run_stats(Path(RUNS_DIR, rid)) for rid in ids]
+    rows = card(rows) if a.card else rows
     print("\n".join(map(json.dumps, rows)) if a.json else table(rows))
 
 
@@ -222,6 +234,19 @@ def main():
     p.add_argument("text", nargs="?")
     p.add_argument("--stop", action="store_true")
     p.set_defaults(func=cmd_say)
+    p = sub.add_parser(
+        "verdict",
+        description="Record the foreman's verdict on a run after reviewing it.",
+        help="the foreman's verdict on a run after reviewing it (pass: kept as is; fail: had to be fixed or redone)",
+    )
+    p.add_argument("id", help="the task id")
+    p.add_argument(
+        "verdict",
+        choices=["pass", "fail"],
+        help="pass = the work was kept as it is; fail = it had to be fixed or redone",
+    )
+    p.add_argument("note", nargs="?", default="", help="optional note for the verdict")
+    p.set_defaults(func=cmd_verdict)
     p = sub.add_parser("report", help="reprint the report")
     p.add_argument("id")
     p.set_defaults(func=cmd_report)
@@ -241,7 +266,8 @@ def main():
     p.set_defaults(func=cmd_lesson)
     p = sub.add_parser("stats", help="numbers per run: steps, tokens, model time, tools (all runs or the ids)")
     p.add_argument("ids", nargs="*")
-    p.add_argument("--json", action="store_true", help="one JSON line per run")
+    p.add_argument("--json", action="store_true", help="one JSON line per row")
+    p.add_argument("--card", action="store_true", help="the report card: one row per model")
     p.set_defaults(func=cmd_stats)
     p = sub.add_parser("cost", help="the foreman's tokens from its session logs (default: the newest here)")
     p.add_argument("paths", nargs="*")

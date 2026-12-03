@@ -26,16 +26,18 @@ def run_stats(d):
     judge_tokens = sum(
         e.get("prompt_tokens", 0) + e.get("completion_tokens", 0) for e in events if e["kind"] == "judge"
     )
+    timed = [e for e in events if e["kind"] != "verdict"]  # a verdict comes later, after the review
     return {
         "id": Path(d).name, "title": st["spec"].get("title", ""), "model": st.get("model", ""),
         "status": st["status"], "steps": st["step"], "requests": tk["requests"],
-        "minutes": round((events[-1]["t"] - st["started"]) / 60, 1) if events else None,
+        "tokens": tk["prompt"] + tk["completion"],  # the run's own tokens, judge apart
+        "minutes": round((timed[-1]["t"] - st["started"]) / 60, 1) if timed else None,
         "prompt_per_request": round(tk["prompt"] / n), "generated_per_request": round(tk["completion"] / n),
         "median_model_s": round(statistics.median(secs), 1) if secs else None,
         "requests_over_180s": sum(s > 180 for s in secs) if secs else None,
         "no_tool": sum(e["calls"] == 0 for e in replies) if secs else None,
         "tools": dict(Counter(e["tool"] for e in events if e["kind"] == "step").most_common()),
-        "finished": st["status"] == "done",
+        "finished": st["status"] == "done", "verdict": st.get("verdict"),
         "judge_tokens": judge_tokens,
     }  # fmt: skip
 
@@ -52,6 +54,27 @@ def table(rows):
     lines = [list(rows[0]) if rows else [], *[[cell(v) for v in r.values()] for r in rows]]
     widths = [max(len(c[i]) for c in lines) for i in range(len(lines[0]))]
     return "\n".join("  ".join(v.ljust(w) for v, w in zip(c, widths, strict=True)).rstrip() for c in lines)
+
+
+def card(rows):
+    """The report card from run_stats rows: one dict per model, sorted by model."""
+    by = {}
+    for r in rows:
+        by.setdefault(r["model"], []).append(r)
+    out = []
+    for model, rs in sorted(by.items()):
+        verdicts = [r["verdict"] for r in rs if r["verdict"]]
+        minutes = [r["minutes"] for r in rs if r["minutes"] is not None]
+        out.append({
+            "model": model, "runs": len(rs), "finished": sum(r["finished"] for r in rs),
+            "paused": sum(r["status"] == "needs_input" for r in rs),
+            "pass": verdicts.count("pass"), "fail": verdicts.count("fail"),
+            "pass_rate": round(verdicts.count("pass") / len(verdicts), 2) if verdicts else None,
+            "median_steps": statistics.median(r["steps"] for r in rs),
+            "median_minutes": statistics.median(minutes) if minutes else None,
+            "tokens_per_run": round(sum(r["tokens"] for r in rs) / len(rs)),
+        })  # fmt: skip
+    return out
 
 
 def claude_code_calls(path):

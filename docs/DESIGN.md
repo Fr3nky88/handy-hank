@@ -210,16 +210,19 @@ max_parallel: 1               # concurrent runs; raise it for servers that batch
 The foreman should learn over time what its worker is good at, like with a new colleague, without any extra setup:
 
 - **Starting point = model profile** (`small`/`medium`/`large`, guessed from the model size when the server reports it).
-- **Every run is recorded automatically** in `~/.local/share/handyhank/history.jsonl`: model, task `kind`
-  (`upgrade`, `bugfix`, `feature`, `refactor`, `tests`, `docs`, `other`; optional in the spec), outcome, steps, questions,
-  minutes, tokens.
-- **The foreman adds one line after review:** `hank verdict <run-id> good|fixed|redo "short note"` (`fixed` = the foreman
-  had to finish or correct the work).
-- **`hank stats`** prints one row per run (done, task 12: steps, requests, minutes, tokens per request, model time,
-  tool mix, from `state.json` and `events.jsonl`). Next, built on it with the verdicts: a five-line report card per model: runs, verdicts, strengths and weaknesses by kind, and the
-  recommended task size. The skill tells the foreman to read it before sizing a task.
+- **Every run is recorded automatically** in its own folder (`~/.local/share/handyhank/runs/<id>/`: `state.json`,
+  `events.jsonl`, `log.txt`). The run folders are the history: no separate `history.jsonl` until a concrete need shows
+  up (a task `kind` field, or runs pruned while their numbers should stay).
+- **The foreman adds one line after review:** `hank verdict <run-id> pass|fail ["short note"]` (done, task 14; `pass` =
+  the work was kept as it is, `fail` = the foreman had to fix or redo it). Kept in `state.json` and as a `verdict` event;
+  refused while the run is running; a new verdict replaces the old one.
+- **`hank stats`** prints one row per run (done, task 12: steps, requests, tokens, minutes, tokens per request, model
+  time, tool mix, finished, verdict, judge tokens, from `state.json` and `events.jsonl`). **`hank stats --card`**
+  (done, task 14) is the report card: one row per model and profile with runs, finished, paused, pass and fail
+  verdicts, pass rate among the judged runs, median steps and minutes, tokens per run. Next: strengths and weaknesses
+  by task kind and the recommended task size; the skill tells the foreman to read it before sizing a task.
 - **Autonomy adapts by itself:** each model's effective limits (max steps, read-only block, segment length) start from
-  its profile and move one notch up after a streak of `good` verdicts on that kind, one notch down after `fixed`/`redo`.
+  its profile and move one notch up after a streak of `pass` verdicts on that kind, one notch down after `fail` (deferred).
   No rules to configure by hand; `autonomy: fixed` in the config turns adaptation off.
 
 The user-facing surface stays tiny: install, point Hank at a model, use it. History and autonomy work behind the scenes.
