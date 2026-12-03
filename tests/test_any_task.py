@@ -162,3 +162,19 @@ def test_view_image_shows_several_images_side_by_side(tmp_path, fake, spec, monk
         assert 100 <= width <= 120 and "b.png" in text  # a.png and b.png side by side
     else:
         assert width == 40 and "Pillow" in text  # only a.png, and the model is told why
+
+
+PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+
+
+def test_without_the_sandbox_view_image_finds_an_image_in_the_real_tmp(tmp_path, fake, spec):
+    script, seen, _, url = fake
+    frame = tmp_path / "frame.png"  # pytest's tmp_path is under /tmp, where a command run without the sandbox writes
+    frame.write_bytes(base64.b64decode(PNG_1X1))
+    assert str(frame).startswith("/tmp/")
+    update(spec, checks=[])
+    script += [reply([call("view_image", path=str(frame))]), reply([call("finish", summary="looked")])]
+    r = hank(tmp_path, url, "run", spec, config={"url": url, "model": "fake", "sandbox": False, "vision": True})
+    assert r.returncode == 0, r.stdout + r.stderr
+    results = [m["content"] for m in seen[1]["messages"] if m["role"] == "tool"]
+    assert results[-1].startswith("OK"), results[-1]

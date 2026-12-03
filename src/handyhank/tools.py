@@ -121,8 +121,8 @@ class Toolbox:
 
     def image_message(self, paths):
         """A user message with the images side by side in one picture (only the first one without Pillow)."""
-        # /tmp in the sandbox is the run's tmp
-        files = [self.path(os.path.join(self.run.tmp, p[5:]) if p.startswith("/tmp/") else p) for p in paths]
+        tmp = CFG.get("sandbox", True) and self.run.tmp  # /tmp in the sandbox is the run's tmp; without it, /tmp
+        files = [self.path(os.path.join(tmp, p[5:]) if tmp and p.startswith("/tmp/") else p) for p in paths]
         for f in files:
             self.check_read(f)
         text = "Image requested with view_image: " + ", ".join(paths)
