@@ -33,7 +33,8 @@ EDITS = {"edit_file", "write_file"}  # progress; any other call only when it cha
 NO_TOOL = "HARNESS: You did not call any tool. Call the right tool for the next step (or finish)."
 CUT = (  # after a cut, act: more analysis is what overflowed the reply (3d-print, task 16a)
     "HARNESS: Your reply was cut off because it was too long. Stop analysing: write your current draft to a file "
-    "now with write_file, even if unfinished, then run it; the checks will tell you what is wrong."
+    "now with write_file or edit_file, even if unfinished, then run it. The checks and errors will tell you what "
+    "is wrong."
 )
 PAUSED = "Not executed: paused."
 INTERRUPTED = "Interrupted: the run was stopped before this call finished."
