@@ -22,6 +22,7 @@ from .models import resolve
 from .prompts import detect_topics
 from .report import report
 from .run import Run
+from .stats import read_events, run_stats, table
 
 EXIT = {"done": 0, "needs_input": 3}
 
@@ -111,13 +112,6 @@ def existing_run(rid):
     return Run(rid)
 
 
-def read_events(run):
-    """The run's events, oldest first; a line still being written is left for later."""
-    path = Path(run.dir, "events.jsonl")
-    text = path.read_text() if path.exists() else ""
-    return [json.loads(line) for line in text.splitlines()[: text.count("\n")]]
-
-
 def event_line(e):
     t = time.strftime("%H:%M:%S", time.localtime(e["t"]))
     if e["kind"] == "step":
@@ -137,7 +131,7 @@ def event_line(e):
 def cmd_status(a):
     run = existing_run(a.id)
     st = run.load()
-    tk, steps = st["tokens"], [e for e in read_events(run) if e["kind"] == "step"][-5:]
+    tk, steps = st["tokens"], [e for e in read_events(run.dir) if e["kind"] == "step"][-5:]
     print(f"{run.id}  {st['spec'].get('title', '')}")
     n = len(st["spec"].get("steps") or [])
     stage = f"STEP {len(st['steps_done']) + 1} of {n} | " if n else ""
@@ -157,7 +151,7 @@ def cmd_watch(a):
     run, seen = existing_run(a.id), 0
     shown = {"anomaly", "note", "budget", "step_done", "end"} | ({"step"} if a.steps else set())
     while True:
-        events = read_events(run)
+        events = read_events(run.dir)
         for e in events[seen:]:
             if e["kind"] in shown:
                 print(event_line(e), flush=True)
@@ -165,6 +159,15 @@ def cmd_watch(a):
                 return
         seen = len(events)
         time.sleep(0.5)
+
+
+def cmd_stats(a):
+    for rid in a.ids:
+        if not Path(RUNS_DIR, rid, "state.json").exists():
+            sys.exit(f"hank: no task {rid}")
+    ids = a.ids or sorted(p.parent.name for p in Path(RUNS_DIR).glob("*/state.json"))
+    rows = [run_stats(Path(RUNS_DIR, rid)) for rid in ids]
+    print("\n".join(map(json.dumps, rows)) if a.json else table(rows))
 
 
 def cmd_stub(a):
@@ -226,6 +229,10 @@ def main():
     p.add_argument("topic")
     p.add_argument("text", nargs="+")
     p.set_defaults(func=cmd_lesson)
+    p = sub.add_parser("stats", help="numbers per run: steps, tokens, model time, tools (all runs or the ids)")
+    p.add_argument("ids", nargs="*")
+    p.add_argument("--json", action="store_true", help="one JSON line per run")
+    p.set_defaults(func=cmd_stats)
     sub.add_parser("cost", help="foreman-side cost ledger (TODO)").set_defaults(func=cmd_stub)
     sub.add_parser("mcp", help="MCP stdio server (TODO)").set_defaults(func=cmd_stub)
     p = sub.add_parser("init", help="install the skill for an agent (TODO)")
