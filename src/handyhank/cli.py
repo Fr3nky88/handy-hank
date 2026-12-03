@@ -124,6 +124,8 @@ def event_line(e):
         return f"{t} step {e['step']} {e['tool']} {e['secs']}s -> {e['result']}"
     if e["kind"] == "anomaly":
         return f"{t} ANOMALY {e['what']} {e.get('detail', '')}".rstrip()
+    if e["kind"] == "budget":
+        return f"{t} budget: segment {e['segment']} (score {e['before']} -> {e['after']})"
     if e["kind"] == "note":
         return f"{t} NOTE {e['text']}"
     return f"{t} end {e['status']}" + (f" ({e['reason']})" if e.get("reason") else "")
@@ -148,7 +150,7 @@ def cmd_status(a):
 def cmd_watch(a):
     """Print the events so far, then follow; stop at an end event once the run is no longer running."""
     run, seen = existing_run(a.id), 0
-    shown = {"anomaly", "note", "end"} | ({"step"} if a.steps else set())
+    shown = {"anomaly", "note", "budget", "end"} | ({"step"} if a.steps else set())
     while True:
         events = read_events(run)
         for e in events[seen:]:

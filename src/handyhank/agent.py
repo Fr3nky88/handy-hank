@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import re
 import subprocess
 import time
 import urllib.error
@@ -17,6 +18,15 @@ from .toolkit import Finished, Pause, schema, tool, tools_of
 from .tools import Toolbox, run_checks
 
 EXPLORE = {"read_file", "glob", "grep", "web_fetch", "web_search", "view_image"}  # read-only: count towards the block
+READS = re.compile(r"\s*(cat|head|tail|sed -n|grep|rg|ls|find|wc|tree)\b")  # bash commands that only read
+
+
+def explores(name: str, args: dict) -> bool:
+    """A read-only step, reading through bash included (it counts towards the reading block)."""
+    cmd = args.get("command", "") if name == "bash" else ""
+    return name in EXPLORE or (READS.match(cmd) is not None and ">" not in cmd)
+
+
 NEUTRAL = {"bash_output", "update_plan"}  # neither exploring nor progress
 NO_TOOL = "You did not call any tool. Call the right tool for the next step (or finish)."
 CUT = "Your reply was cut off because it was too long. Think less and call a tool now."
@@ -173,7 +183,7 @@ class Agent:
 
     # --- loop
     def call(self, name: str, args: dict) -> str:
-        if self.max_explore is not None and name in EXPLORE and self.st["since_progress"] >= self.max_explore:
+        if self.max_explore is not None and explores(name, args) and self.st["since_progress"] >= self.max_explore:
             return (
                 f"BLOCKED: {self.st['since_progress']} read-only steps in a row. Now act: edit a file, run a command "
                 "(build/test), or ask the foreman."
@@ -195,7 +205,7 @@ class Agent:
         """Bookkeeping after a tool call, plus the reminders appended to its result."""
         st = self.st
         if name not in NEUTRAL:
-            st["since_progress"] = st["since_progress"] + 1 if name in EXPLORE else 0
+            st["since_progress"] = st["since_progress"] + 1 if explores(name, args) else 0
         note = f"\n\n[step {st['step']} of {st['segment'] * self.max_steps}]"
         if st.get("plan") and st["step"] % self.plan_every == 0:
             note += "\nYOUR PLAN:\n" + st["plan"]
