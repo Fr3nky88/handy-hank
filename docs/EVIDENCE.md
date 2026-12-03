@@ -41,6 +41,7 @@ How the numbers are measured:
 | 9b | stall detection (four loop patterns, a warning, then a pause; thresholds per profile) (2 stages, working method as HOW TO WORK in the task message) | 51 | 18 | 1.21M / 28k | 48 tests green; both stages closed with `finish` | docstrings and one redundant line in `stall.py`; `check_stall` rewritten with early returns |
 | 9c | dynamic step budget: segments of `max_steps`, the checks scored at the end of each, one more segment while they improve (cap 4), else a pause; exit code 4 gone (2 stages; stage 2 run by the stage-1 runner) | 44 | 15 | 0.80M / 22k | 55 tests green; both stages closed with `finish` | restored the 60-line cap on a failing check's error lines, lost in a heredoc edit |
 | 9d | staged specs as checkpoints: `steps:` with their own checks, `finish` on a step restarts the conversation at the next one, a finished step counts as progress for the budget (2 stages, still split by hand) | 59 | 15 | 1.11M / 20k | 66 tests green; both stages closed with `finish` | none: both diffs equal to the foreman's reference |
+| 10 | any task: generic system prompt, `software` lesson for code projects, `outputs:` listed in the first message, checked at `finish` and shown in the report (2 stages; the five domain lessons written by the foreman) | 37 | 8 | 0.41M / 10k | 76 tests green; both stages closed with `finish` | none: both diffs equal to the foreman's reference |
 
 ## Per-run data (how the worker model behaves)
 
@@ -72,6 +73,10 @@ inkling-2-mini; other models will be added as they are tried.
 | 9d stage 2 of 2 (runner with stage 1) | 24 (finished) | 14 | 0 | 11.9k | 369 | 16 s | 0 | edit_file 10, bash 9, update_plan 3, run_checks 1, finish 1 |
 | field test 9d: 2-step spec (`steps:`), toy repo | 21 (finished) | 21 | 0 | 5.6k | 254 | 6 s | 0 | bash 8, update_plan 4, write_file 2, edit_file 2, run_checks 2, finish 2, read_file 1 |
 | field test 9d: the same task as one spec | 16 (finished) | 16 | 0 | 6.3k | 230 | 6 s | 0 | bash 7, update_plan 3, write_file 2, edit_file 2, run_checks 1, finish 1 |
+| 10 stage A of 2 (generic prompt, `software` lesson, topic detection) | 22 (finished) | 19 | 0 | 13.7k | 310 | 7 s | 0 | bash 7, read_file 5, edit_file 4, update_plan 2, grep 1, write_file 1, run_checks 1, finish 1 |
+| 10 stage B of 2 (`outputs:`; runner with stage A) | 15 (finished) | 14 | 0 | 10.4k | 313 | 10 s | 0 | bash 6, edit_file 5, update_plan 2, run_checks 1, finish 1 |
+| field test 10: data summary and chart, plain folder (`topics: [data]`) | 15 (finished) | 15 | 0 | 6.7k | 267 | 5 s | 0 | bash 9, update_plan 2, write_file 1, view_image 1, run_checks 1, finish 1 |
+| field test 10: 3 s title video, plain folder (`topics: [video]`) | 11 (finished) | 10 | 0 | 7.7k | 257 | 6 s | 0 | bash 6, update_plan 2, view_image 1, run_checks 1, finish 1 |
 
 Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
 model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
@@ -116,6 +121,33 @@ the files read again after the restart, a second `run_checks` and `finish`), 117
 minutes against 1.9; the prompt per request was 12% smaller (5.6k against 6.3k, peak 7.4k against 8.6k). The
 saving should grow with the length of a step: the stages of tasks 6-9 averaged 12-29k prompt tokens per request.
 
+## Non-code tasks (field tests)
+
+Task 10 made the prompt generic and added domain lessons and declared outputs; two small tasks then ran with the
+task-10 runner, each in a plain folder (not a git repo) with `topics:`, `outputs:` and objective checks. The checks
+compute the expected values from the inputs and say what is wrong, never the expected value (the model read both
+check scripts; that is allowed, and a check that printed the answer would hand it over).
+
+| task | outputs | checks | steps | min | tokens read / generated | outcome |
+|---|---|---|---|---|---|---|
+| data: revenue per region from a 20-row CSV, a Markdown summary and a bar chart | `summary.md`, `chart.png` | the four region totals and the overall total, the top region (South, 0.49 ahead of East), a valid PNG, inputs unchanged | 15 | 2.4 | 100k / 4.0k | all checks passed at the first `run_checks`; the chart is correct and readable |
+| video: a 3 s 1280x720 30 fps H.264 title card, white text on dark blue, fading in from black | `title.mp4` | codec, size and frame rate, duration (`ffprobe`); frames at 0.05 s and 2 s: a fade from black, text present, blue background | 11 | 1.6 | 77k / 2.6k | all checks passed at the first `run_checks`; the frame looks right |
+
+What worked: both runs followed their lesson step by step. The data run tried `import pandas, matplotlib`, made a
+venv under `/tmp` and installed matplotlib (8 s), wrote the analysis as a script kept next to the outputs, and looked
+at the chart with `view_image`; the video run found a font with `fc-list`, made the video with one ffmpeg command
+(drawtext and fade), checked it with `ffprobe` and looked at a frame before `finish`. No slow step, no stall, no
+foreman note, about 5 s per step.
+
+Limits, honestly: both tasks are small and close to the lessons' own examples (the video lesson's sample command is
+nearly this task), the lessons and the checks come from the same foreman, and each task ran once. So this shows that
+the plumbing works (topics, outputs, objective checks, `view_image`) and that a 3-bit model follows a domain lesson;
+it does not show open-ended media or analysis work. One liberty: the chart's axis says "USD", a unit the data does not
+give (the data lesson now says to use only the units given). In a plain folder the first message has no file list
+(the first step was `ls`) and the report's "Changed files" says "(no tracked changes)": the helper script it wrote is
+not listed, only the declared outputs are. Harder non-code tasks (3D, a web page, research), with more than one model,
+belong to the benchmark (roadmap, cost ledger and benchmark item).
+
 ## Saving on the paid foreman, per task
 
 | # | task | foreman alone: cost, output tokens, minutes | foreman + Hank: cost, output tokens, minutes | Hank (local) | saving |
@@ -133,6 +165,8 @@ acceptance tests of this kind and are not replayed.
 - **A small module from acceptance tests**: task 5 wrote `models.py` (resolution of named models, profiles, context
   detection from LM Studio and llama.cpp, API keys from the environment) and wired it into the agent loop; all tests
   green, foreman review found nothing to fix.
+- **Small non-code tasks with a domain lesson and objective checks** (task 10 field tests): a data summary with a
+  chart and a title video, each right at the first `run_checks`.
 - **Keeps the rules of the spec**: tests untouched (checked by checksums), no personal data, no commits, official
   tools when told (`ruff format`).
 

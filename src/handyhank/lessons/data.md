@@ -1,5 +1,5 @@
 - Do the work in a Python script saved to a file, so it can be run again: csv and statistics from the standard library always work; use pandas and matplotlib only if `python3 -c "import pandas, matplotlib"` succeeds, otherwise install them in a venv under /tmp (`python3 -m venv /tmp/venv && /tmp/venv/bin/pip install pandas matplotlib`) or ask the foreman.
 - Look at the data before computing: number of rows, column names and types, empty or malformed values, duplicates; say in the result how you handled them.
 - Sanity-check every result: totals equal the sum of their parts, shares add up to 100%, counts match the number of rows; recompute one key number a second way (another script, or by hand on a few rows).
-- Save charts as PNG files (matplotlib: plt.savefig("chart.png", dpi=100, bbox_inches="tight")) with a title, axis labels and units, then look at them with view_image.
+- Save charts as PNG files (matplotlib: plt.savefig("chart.png", dpi=100, bbox_inches="tight")) with a title, axis labels and units (only units that the data or the task gives), then look at them with view_image.
 - Put the key numbers in the written result as text too (a small table), rounded consistently, and keep the script next to it.

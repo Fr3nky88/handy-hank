@@ -13,14 +13,17 @@ do the legwork.
 media (video, images, 3D through scripts and command-line tools), automation. Its tools are already general (terminal,
 files, web, browser, vision); what is task-specific lives in lessons and checks, not in code:
 
-- the system prompt is generic; software-engineering guidance is a topic lesson like `java` or `angular`;
+- the system prompt is generic; software-engineering guidance is the `software` lesson, which every code project gets
+  (a marker file such as `pyproject.toml` or `pom.xml` adds it next to `python` or `java`);
 - **domain lessons** (`video`, `3d`, `docs`, `data`, `research`, ...) name the usual tools and how to verify the result;
-  picked by `topics:` in the spec or detected from the files;
+  picked by `topics:` in the spec (detection from the files is only for code so far);
 - **checks for non-code work**: objective ones first (the file exists and parses, duration and size with `ffprobe`,
   mesh stats, number of sources), then a look with `view_image`, and for what is subjective a **judge**: a stronger
   local model, or the foreman once at the end (the same hook as the guard model of the approvals layer);
-- **declared outputs**: `outputs:` in the spec lists the files the task must produce; the report shows them, with a
-  preview for images and a frame for videos.
+- **declared outputs**: `outputs:` in the spec lists the files the task must produce (paths relative to the
+  project); the first message lists them, `finish` is refused while one is missing or empty (an automatic check run
+  with the spec's checks, so on the last step of a staged spec), and the report lists them with their sizes. Not yet:
+  a preview for images and a frame for videos in the report.
 
 - **Task spec** (YAML): goal, context, acceptance criteria, **automated checks**, limits. Written by the foreman.
 - **Run**: Hank executes a spec as an agent loop with native tool calling. State lives in
