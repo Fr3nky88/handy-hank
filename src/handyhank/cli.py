@@ -45,7 +45,8 @@ def cmd_run(a):
         wt = repo
         os.makedirs(wt, exist_ok=True)
     topics = spec.get("topics") or detect_topics(wt)
-    spec["topics"] = [*topics, f"profile-{model['profile']}", f"model-{model['model']}"]  # lessons for this model
+    model_id = re.sub(r"[^\w.-]+", "-", model["model"])  # a flat lesson name, also for ids such as "org/model"
+    spec["topics"] = [*topics, f"profile-{model['profile']}", f"model-{model_id}"]  # lessons for this model
     st = new_state(spec, wt, run)
     run.log("== START", rid, "topics", spec["topics"], "directory", wt)
     run.save(st)

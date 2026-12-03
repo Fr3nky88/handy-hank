@@ -40,3 +40,9 @@ def test_a_model_lesson_in_the_user_dir_is_picked_up(system_prompt, tmp_path):
     (tmp_path / "lessons").mkdir()
     (tmp_path / "lessons" / "model-fake-7b.md").write_text("- Close every summary with a haiku.\n")
     assert "[model-fake-7b]\n- Close every summary with a haiku." in system_prompt("large", model="fake-7b")
+
+
+def test_a_model_id_with_a_slash_maps_to_a_flat_lesson_name(system_prompt, tmp_path):
+    (tmp_path / "lessons").mkdir()
+    (tmp_path / "lessons" / "model-qwen-qwen3-8b.md").write_text("- Answer briefly.\n")
+    assert "[model-qwen-qwen3-8b]" in system_prompt("large", model="qwen/qwen3-8b")
