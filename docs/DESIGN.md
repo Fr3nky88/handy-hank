@@ -160,7 +160,7 @@ What we measured with inkling-2-mini (IQ3_S, LM Studio; task 16a, EVIDENCE):
   per model: do not assume.
 - The same box passed in 33 steps once OpenSCAD was installed. The right tool turned a proof into a few lines.
 
-Hank's answer (task 17):
+Hank's answer (task 17, done):
 - **Fail cheaply.** A smaller reply cap after a cut, and a pause after two cuts in a row.
 - **Diagnose in the pause.** Model, spec or environment, from the signals Hank records already.
 - **Give the foreman options by cost.** The approach or the tool in a note, a split spec, the hard piece written

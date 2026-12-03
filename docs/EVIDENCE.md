@@ -384,6 +384,41 @@ fact check is a regex, so other formats of the same number (`EUR 125.1`) pass bu
 not. The long chain did not reach 40 steps, so the budget extension was not exercised. One run per task is a first
 look, not a rate.
 
+## When the model is the problem (task 17)
+
+Hank now cuts a runaway reply short and says why it paused. After a reply cut at the reply limit without a tool
+call, the next request gets a quarter of the room (at least 1,024 tokens); two such replies in a row pause the run
+with kind `model`; the model, stall and budget pauses end with a likely cause and the foreman's options.
+
+The 3D task by hand (`bench/3d-print`, inkling-2-mini), before and after:
+
+| | before (task 16a) | after (this task) |
+|---|---|---|
+| cut replies before the pause | four, ~440 s each | two: 442.5 s (16,384 tokens), then 116.2 s (4,096 tokens) |
+| time to the pause | ~30-35 minutes | 9.5 minutes (2.4 of them before the first request) |
+| pause | stall, after four replies | `model`, `cause: model` |
+
+The pause text: "2 replies in a row were cut at the reply limit without a tool call: the model reasons instead of
+acting. / LIKELY CAUSE: the model (2 replies cut at the reply limit) / OPTIONS: give the approach or the tool in a
+note (`hank resume <id> "..."`); split the spec into steps; write the hard piece yourself and resume; or take over."
+The easy task `bugfix` passed as before: 10 steps, 1.2 minutes.
+
+Per-run rows (`hank stats`, inkling-2-mini, small profile; minutes include the model's thinking):
+
+| run | status | steps | minutes | prompt tokens/request | verdict |
+|---|---|---|---|---|---|
+| task 17 first launch (both steps in one spec) | stopped | 45 | 22.9 | 23,584 | fail (stopped, reads without edits; step 1's code kept) |
+| the same, relaunched with step 2 only | stopped | 18 | 9.0 | 17,351 | fail (15 reads without an edit) |
+| the diagnosis function | done | 23 | 11.0 | 24,147 | pass |
+| the pauses with the diagnosis | done | 39 | 23.2 | 23,117 | pass (one steer) |
+| `bench/3d-print` | paused (`model`) | 1 | 9.5 | 5,073 | |
+| `bench/bugfix` | done | 10 | 1.2 | 4,728 | |
+
+The diagnosis rules are a heuristic on the signals Hank records (the last 8 tool results, the stall ring, the cut
+count): an environment word in a result ("command not found", `rc=127`, "No such file or directory", "Permission
+denied", "denied", "not allowed") first, then the model (cuts, replies without a tool), then the spec (the same
+check refused at two finishes), else the model.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`
