@@ -159,7 +159,14 @@ class Toolbox:
         out = out.replace(self.wt + "/", "")
         lines = out.splitlines()
         body = out if len(out) <= 12000 else ("...[beginning omitted]\n" + "\n".join(lines[-200:]))[-12000:]
-        return f"rc={rc}\n{body}"
+        text = f"rc={rc}\n{body}"
+        if len(out) > 12000:  # cut: the outline of the project's files it names, to read only the part needed
+            with contextlib.suppress(ValueError):
+                paths = [os.path.normpath(os.path.join(self.wt, w)) for w in shlex.split(command)]
+                text += outlines(
+                    [p for p in dict.fromkeys(paths) if p.startswith(self.wt + "/") and os.path.isfile(p)], self.wt
+                )
+        return text
 
     # --- background processes (servers, watchers): live as long as the task
     @tool
@@ -268,11 +275,13 @@ class Toolbox:
         lines = Path(p).read_text(encoding="utf-8", errors="replace").splitlines()
         start = int(offset or 1)
         end = min(len(lines), start + int(limit or 400) - 1)
-        return cut(
-            f"{path} (lines {start}-{end} of {len(lines)})\n"
-            + "\n".join(f"{i}: {line}" for i, line in enumerate(lines[start - 1 : end], start)),
-            24000,
+        text = f"{path} (lines {start}-{end} of {len(lines)})\n" + "\n".join(
+            f"{i}: {line}" for i, line in enumerate(lines[start - 1 : end], start)
         )
+        out = cut(text, 24000)
+        if (start == 1 and end < len(lines)) or len(out) < len(text):  # a first read that does not show it all
+            out += outlines([p], self.wt)
+        return out
 
     @tool
     def write_file(
@@ -415,6 +424,44 @@ def folder_files(wt, since=0.0):
             with contextlib.suppress(OSError):  # a file removed meanwhile
                 if os.lstat(path).st_mtime > since:
                     yield os.path.relpath(path, wt)
+
+
+DEFINES = re.compile(
+    r"\s*(?:(?:export|public|private|static|async|pub)\s+)*"
+    r"(?:function|class|def|func|fn|struct|interface|trait|impl|enum|type|module)\b"
+)
+
+
+def outline(path, cap=100):
+    """The lines that define something, as "<line number>: <line>": functions and classes from ast for a .py file,
+    else the lines DEFINES finds; empty for an unreadable file or a syntax error."""
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        lines = text.splitlines()
+        if path.endswith(".py"):
+            defs = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            nums = sorted(n.lineno for n in ast.walk(ast.parse(text)) if isinstance(n, defs))
+        else:
+            nums = [i for i, line in enumerate(lines, 1) if DEFINES.match(line)]
+    except (OSError, SyntaxError, ValueError):
+        return ""
+    return "\n".join(f"{i}: {lines[i - 1].strip()}" for i in nums[:cap])
+
+
+def outlines(paths, wt):
+    """The outlines of the first 3 files, to end a cut read with, so the model reads only the part it needs."""
+    hint = "(read the part you need with sed -n A,Bp or read_file with a range)"
+    return "".join(f"\n\nOUTLINE of {p.removeprefix(wt + '/')} {hint}:\n{o}" for p in paths[:3] if (o := outline(p)))
+
+
+def work_state(wt):
+    """A cheap fingerprint of the work tree: (relative path, mtime, size) of each file folder_files yields."""
+    state = set()
+    for rel in folder_files(wt):
+        with contextlib.suppress(OSError):  # a file removed meanwhile
+            st = os.lstat(os.path.join(wt, rel))
+            state.add((rel, st.st_mtime, st.st_size))
+    return state
 
 
 def contact_sheet(files, gap=10):

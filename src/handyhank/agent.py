@@ -15,7 +15,7 @@ from .models import STALL, context_window, headers, limits, reply_room, resolve
 from .prompts import first_message, system_prompt
 from .stall import stalled, step_key
 from .toolkit import Finished, Pause, schema, tool, tools_of
-from .tools import IMAGES, Toolbox, image_url, run_checks
+from .tools import IMAGES, Toolbox, image_url, run_checks, work_state
 from .util import cut
 
 EXPLORE = {"read_file", "glob", "grep", "web_fetch", "web_search", "view_image"}  # read-only: count towards the block
@@ -29,8 +29,9 @@ def explores(name: str, args: dict) -> bool:
 
 
 NEUTRAL = {"bash_output", "update_plan"}  # neither exploring nor progress
-NO_TOOL = "You did not call any tool. Call the right tool for the next step (or finish)."
-CUT = "Your reply was cut off because it was too long. Think less and call a tool now."
+EDITS = {"edit_file", "write_file"}  # progress; any other call only when it changed a file of the work
+NO_TOOL = "HARNESS: You did not call any tool. Call the right tool for the next step (or finish)."
+CUT = "HARNESS: Your reply was cut off because it was too long. Continue from your notes above and call a tool now."
 PAUSED = "Not executed: paused."
 INTERRUPTED = "Interrupted: the run was stopped before this call finished."
 MAX_NO_TOOL = 15
@@ -43,15 +44,18 @@ def head_commit(wt: str) -> str:
 
 def new_state(spec: dict, wt: str, run) -> dict:
     """Fresh run state: the task, counters and the first two messages."""
-    return {
+    st = {
         "spec": spec, "wt": wt, "status": "running", "started": time.time(), "base_commit": head_commit(wt),
-        "step": 0, "segment": 1, "score": run_checks(spec, wt)[2], "no_tool": 0, "since_progress": 0, "ring": [],
+        "step": 0, "segment": 1, "score": 0, "no_tool": 0, "since_progress": 0, "ring": [],
         "steps_done": [], "tokens": {"prompt": 0, "completion": 0, "requests": 0},
         "messages": [
             {"role": "system", "content": system_prompt(spec, wt, run.tmp)},
             {"role": "user", "content": first_message(spec, wt)},
         ],
     }  # fmt: skip
+    run.save(st)  # the state exists from the first second; the baseline checks can take minutes
+    st["score"] = run_checks(spec, wt)[2]
+    return st
 
 
 def answer_pause(st: dict, answer: str) -> None:
@@ -253,8 +257,8 @@ class Agent:
     def call(self, name: str, args: dict) -> str:
         if self.max_explore is not None and explores(name, args) and self.st["since_progress"] >= self.max_explore:
             return (
-                f"BLOCKED: {self.st['since_progress']} read-only steps in a row. Now act: edit a file, run a command "
-                "(build/test), or ask the foreman."
+                f"HARNESS: BLOCKED: {self.st['since_progress']} read-only steps since your last change. Now act: edit "
+                "a file, run a command that changes one (a build, a script), or ask the foreman."
             )
         if name not in self.tools:
             return f"ERROR: unknown tool '{name}'"
@@ -269,11 +273,14 @@ class Agent:
         except Exception as e:  # any tool failure goes back to the model as text
             return f"ERROR: {type(e).__name__}: {e}"
 
-    def note(self, name: str, args: dict) -> str:
+    def note(self, name: str, args: dict, changed: bool) -> str:
         """Bookkeeping after a tool call, plus the reminders appended to its result."""
         st = self.st
         if name not in NEUTRAL:
-            st["since_progress"] = st["since_progress"] + 1 if explores(name, args) else 0
+            if explores(name, args):
+                st["since_progress"] += 1
+            elif changed:
+                st["since_progress"] = 0
         note = f"\n\n[step {st['step']} of {st['segment'] * self.max_steps}]"
         if st.get("plan") and st["step"] % self.plan_every == 0:
             note += "\nYOUR PLAN:\n" + st["plan"]
@@ -326,10 +333,15 @@ class Agent:
         )
         if secs > 180:
             self.run.event("anomaly", what="slow", detail=f"{secs} s")
+        cut = choice.get("finish_reason") == "length" and not calls
+        reasoning = message.get("reasoning_content") or ""
+        content = message.get("content") or ""
+        if cut and reasoning:  # a cut reply keeps its draft, so the next turn continues from it
+            content += ("\n" if content else "") + reasoning[-4000:]
         msgs.append(
             {
                 "role": "assistant",
-                "content": message.get("content") or "",
+                "content": content,
                 **({"tool_calls": calls} if calls else {}),
                 **({"reasoning_content": message["reasoning_content"]} if message.get("reasoning_content") else {}),
             }
@@ -338,7 +350,6 @@ class Agent:
             st["no_tool"] += 1
             st["ring"].append([message.get("content") or "", None, False])
             self.run.log(f"[no tool {st['no_tool']}] {(message.get('content') or '')[:200]!r}")
-            cut = choice.get("finish_reason") == "length"
             msgs.append({"role": "user", "content": CUT if cut else NO_TOOL})
             self.run.event("anomaly", what="cut" if cut else "no_tool")
             return
@@ -353,6 +364,8 @@ class Agent:
                 f"[{st['step']}] {round(time.time() - t0)}s {name} {json.dumps(args, ensure_ascii=False)[:300]}"
             )
             t1, restart = time.time(), False
+            other = name not in NEUTRAL | EDITS and not explores(name, args)  # progress if it changed the work
+            before = work_state(self.wt) if other else None
             try:
                 result = self.call(name, args)
             except Pause as p:
@@ -367,6 +380,7 @@ class Agent:
                     st.update(status="done", summary=f.summary, checks=f.checks)
                     msgs.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": "OK"})
                 result = "next step" if restart else "finished"
+            changed = name in EDITS or (other and work_state(self.wt) != before)
             head = result.splitlines()[0][:160] if result else ""
             args_json = json.dumps(args, ensure_ascii=False)[:200]
             self.run.event(
@@ -377,10 +391,12 @@ class Agent:
             if st["status"] != "running":
                 return
             st["ring"].append(step_key(name, args, head))
-            if head.startswith(("ERROR", "BLOCKED")):
+            if head.startswith(("ERROR", "HARNESS: BLOCKED")):
                 self.run.event("anomaly", what="error", detail=head)
             self.run.log("     ->", head)
-            msgs.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": result + self.note(name, args)})
+            msgs.append(
+                {"role": "tool", "tool_call_id": call.get("id", ""), "content": result + self.note(name, args, changed)}
+            )
         msgs.extend(self.images)
         self.images.clear()
 
@@ -411,7 +427,9 @@ class Agent:
         if improved and st["segment"] < self.max_segments:
             st["segment"] += 1
             self.run.event("budget", segment=st["segment"], before=before, after=st["score"])
-            st["messages"].append({"role": "user", "content": f"Budget extended: {self.max_steps} more steps."})
+            st["messages"].append(
+                {"role": "user", "content": f"HARNESS: Budget extended: {self.max_steps} more steps."}
+            )
             return
         why = f"the cap of {self.max_segments} segments is reached" if improved else "the checks did not improve"
         question = (
