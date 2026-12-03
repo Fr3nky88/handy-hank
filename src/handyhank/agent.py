@@ -51,7 +51,7 @@ def answer_pause(st: dict, answer: str) -> None:
     else:
         st["messages"].append({"role": "user", "content": head + answer})
     st.pop("question", None)
-    st.update(status="running", since_progress=0)
+    st.update(status="running", since_progress=0, ring=[])
 
 
 def answer_open_calls(messages: list, text: str) -> None:
@@ -305,16 +305,23 @@ class Agent:
         self.images.clear()
 
     def check_stall(self) -> None:
-        """Name a loop in the last steps since the last foreman message, if there is one."""
+        """Name a loop in the last steps since the last foreman message; if it goes on after the warning, pause."""
         st = self.st
         size = max(self.stall.values())
         del st["ring"][:-size]
         if st["status"] != "running" or not st["ring"]:
             return
         d = stalled(st["ring"], self.stall)
-        if d:
-            self.run.event("anomaly", what="stall", detail=d)
+        if not d:
+            return
+        self.run.event("anomaly", what="stall", detail=d)
+        if st["step"] > st.get("stall_until", -1):  # no warning in the last `size` steps (step can still be 0)
+            st["stall_until"] = st["step"] + size
             st["messages"].append({"role": "user", "content": f"STALL: you {d}. Change approach, or ask the foreman."})
+            return
+        last = "\n".join(s[0][:200] for s in st["ring"][-4:])
+        question = f"Hank is stuck: it {d}, also after a warning. Last actions:\n{last}"
+        st.update(status="needs_input", question=question, question_kind="stall")
 
     def loop(self) -> None:
         st = self.st
