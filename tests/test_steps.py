@@ -59,6 +59,17 @@ def test_finishing_a_step_restarts_the_conversation_at_the_next_step(tmp_path, f
     assert st["step"] == 4  # the run's step counter keeps counting across steps
 
 
+def test_a_finish_that_closes_a_step_is_a_step_of_the_run(tmp_path, fake, spec):
+    script, _, _, url = fake
+    staged(spec)
+    script += [write("a.txt", "a\n", [finish("wrote a.txt")]), write("b.txt", "b\n", [finish("wrote b.txt")])]
+    assert hank(tmp_path, url, "run", spec).returncode == 0
+    steps = [(e["tool"], e["result"]) for e in events(tmp_path) if e["kind"] == "step"]
+    assert steps[1] == ("finish", "next step") and steps[3] == ("finish", "finished")
+    stats = json.loads(hank(tmp_path, url, "stats", "--json").stdout)
+    assert stats["steps"] == 4 and stats["tools"] == {"write_file": 2, "finish": 2}
+
+
 def test_a_failing_step_check_refuses_finish(tmp_path, fake, spec):
     script, seen, _, url = fake
     staged(spec)

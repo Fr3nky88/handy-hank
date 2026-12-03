@@ -308,7 +308,7 @@ class Agent:
             self.run.log(
                 f"[{st['step']}] {round(time.time() - t0)}s {name} {json.dumps(args, ensure_ascii=False)[:300]}"
             )
-            t1 = time.time()
+            t1, restart = time.time(), False
             try:
                 result = self.call(name, args)
             except Pause as p:
@@ -318,16 +318,18 @@ class Agent:
                 msgs += [{"role": "tool", "tool_call_id": c.get("id", ""), "content": PAUSED} for c in calls[i + 1 :]]
                 result = "paused"
             except Finished as f:
-                if self.next_step(f.summary):
-                    break  # the next step has a new conversation: the rest of this turn belongs to the old one
-                st.update(status="done", summary=f.summary, checks=f.checks)
-                msgs.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": "OK"})
-                result = "finished"
+                restart = self.next_step(f.summary)
+                if not restart:
+                    st.update(status="done", summary=f.summary, checks=f.checks)
+                    msgs.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": "OK"})
+                result = "next step" if restart else "finished"
             head = result.splitlines()[0][:160] if result else ""
             args_json = json.dumps(args, ensure_ascii=False)[:200]
             self.run.event(
                 "step", step=st["step"], tool=name, args=args_json, secs=round(time.time() - t1, 1), result=head
             )
+            if restart:
+                break  # the next step has a new conversation: the rest of this turn belongs to the old one
             if st["status"] != "running":
                 return
             st["ring"].append(step_key(name, args, head))
