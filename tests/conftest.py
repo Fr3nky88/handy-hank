@@ -2,6 +2,7 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -23,16 +24,25 @@ def call(name, **args):
 
 @pytest.fixture
 def fake():
-    """Chat completions server: replies are popped from `script`; `before[i]()` runs before answering request i."""
+    """Chat completions server: replies are popped from `script`; `before[i]()` runs before answering request i.
+
+    A script entry can also be a failure: an int answers with that HTTP status, "close" drops the connection.
+    """
     script, seen, before = [], [], {}
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             i = len(seen)
             seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            item = script.pop(0)
             if i in before:
                 before[i]()
-            body = json.dumps(script.pop(0)).encode()
+            if item == "close":
+                return
+            if isinstance(item, int):
+                self.send_error(item)
+                return
+            body = json.dumps(item).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -63,12 +73,18 @@ def spec(tmp_path):
     return str(path)
 
 
-def hank(tmp_path, url, *args, config=None):
-    """Run the hank CLI against the fake server, with its own config and runs directory."""
+def hank(tmp_path, url, *args, config=None, background=False):
+    """Run the hank CLI against the fake server, with its own config and runs directory.
+
+    background=True returns the running process, with Ctrl-C enabled (a shell's background jobs ignore it).
+    """
     path = tmp_path / "config.yml"
     path.write_text(yaml.safe_dump(config or {"url": url, "model": "fake", "sandbox": False}))
     env = {**os.environ, "HANDYHANK_CONFIG": str(path), "HANDYHANK_RUNS": str(tmp_path / "runs")}
     cmd = [sys.executable, "-m", "handyhank.cli", *args]
+    if background:
+        pipe, ctrl_c = subprocess.PIPE, lambda: signal.signal(signal.SIGINT, signal.SIG_DFL)
+        return subprocess.Popen(cmd, env=env, stdout=pipe, stderr=pipe, text=True, preexec_fn=ctrl_c)
     return subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
 
 
