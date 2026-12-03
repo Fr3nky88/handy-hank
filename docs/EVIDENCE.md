@@ -282,6 +282,108 @@ look at variance, not a distribution: steps varied by up to 1.7 times between ru
 api-change 7-12, video 17-26). The paid half (foreman alone against foreman + Hank) is not measured: no `claude`
 command was run.
 
+## Benchmark: harder tasks (task 16a)
+
+The six tasks above are all passed by inkling-2-mini, so they cannot tell two such models apart. Task 16a added six
+harder ones to `bench/`, and an OpenSCAD variant of the 3D one, with the same rules: a folder with `setup.sh` (a fresh git work dir, no network, exit 77 when
+a tool is missing), `spec.yml` (the problem, not the solution, no hints) and `check.sh` (from the original files in
+the task folder, with hidden cases). Every check failed on the untouched setup and passed on a reference solution of
+the foreman's (kept outside the repo, deleted after), and the wrong answers listed below failed. `tests/test_bench.py`
+now runs each real task's check on its untouched setup (it must fail with a FAIL line; a task whose setup exits 77 is
+skipped). No tool beyond the first benchmark's is needed except node with playwright-core and Chrome (web-page), which
+Hank's `browser` tool needs anyway; Blender (snap) does not start inside Hank's bwrap sandbox ("cannot create
+transient scope"), and OpenSCAD and trimesh are not installed, so the 3D task asks for a standard-library script.
+
+| task | what the model gets | what `check.sh` verifies | wrong answers it rejects (tried) |
+|---|---|---|---|
+| multifile-bug | a theatre package of 6 modules; a booking test fails (a Sunday show priced as a weekday) | the tests pass unchanged; against `datetime`: the weekday of every day of 2000, 2024, 2026-2028, six day counts, the opening days of four months, six bookings | the weekday taken from `datetime` in `pricing.py` (the symptom), the weekday corrected only for February of leap years (the day count stays wrong), a special case in pricing and the receipt |
+| refactor | a statements package: three readers with their own copy of the amount and date parsing, a module-level `SETTINGS` set by `configure()`; move the parsing into `ledger/parsing.py`, pass the settings as parameters | `test_importers.py` unchanged, the tests pass; with `ast`: the readers use `parse_amount` and `parse_date` and have no parsing of their own, no `SETTINGS`, `configure()` or `global`; compared with the original package: 32 amounts and 16 dates (results and `ValueError` messages), 8 statements, 4 reports, 4 command lines | float parsing (`'1.234'` accepted), one reader left with its copy, `SETTINGS` kept and updated from the parameters, the parameters not passed to the month lines, the command line not passing its options |
+| 3d-print | a box with a lid lip: 60 x 40 x 30 mm, 2 mm floor and walls, the top 3 mm of the walls cut back to 1 mm; `make_box.py` (standard library only) writes `box.stl` | for `box.stl` and the one `python3 -I -S make_box.py` writes again: the bounding box (0.1 mm), every edge in exactly two triangles wound in opposite directions, no degenerate triangle, a positive volume within 1% of 14,988 mm3, 13 rays along x, y and z that must cross the surface exactly at the walls, the floor, the lip and the ledge | a box without the lip, the triangles facing inward, the box made of touching cuboids (inner faces), a script that needs numpy; a 1 mm voxel mesh and an exact 13-face mesh both pass |
+| web-page | a to-do list as a static page (ids and classes named, localStorage key and format given) | in headless Chrome through playwright-core: adding (trimmed, blank ignored), titles shown as text not HTML, ticking, deleting, the count with singular and plural, the stored JSON after each change, two reloads, a list stored before the page opens; no console error, no network request | titles set with `innerHTML`, no loading from localStorage, "1 items left", another storage format |
+| 3d-print-openscad | the same box, made by a script with OpenSCAD (`box.scad`) or Python (standard library); setup exits 77 without `openscad` | 3d-print's check, with `box.scad` run through `openscad -o` in a copy of the work dir | a box without the lip, a `box.stl` that its `box.scad` does not make; a `.scad` and a Python reference both pass |
+| research-offline | 20 saved pages about a fictional ferry (official pages, a superseded fare page, a summer timetable, a blog, a forum, a tourist office); four questions as of 1 December 2026, answers in `answer.md` with file names cited next to them | the four key facts (a total computed from three pages, the crossing time, the first Sunday departure, the ship), each with a supporting page cited in its paragraph; no total from the outdated fares; the outdated page named; every cited page exists; the pages unchanged | the total from the 2025 fares, the online price, the price cited only to the outdated page, the summer departure, the tourist office's crossing time, a changed page |
+| long-chain | a staged spec (3 steps of 2 functions each, with their tests): parse an access log, count statuses and top paths, requests per UTC hour and a Markdown report in an exact form | per step (`check.sh N`): the tests pass and test each function so far; time zones across a year end and a leap day, malformed lines, ties, queries, the report on a log of its own and on an empty one | local time instead of UTC, the query kept in the path, ties not sorted by path, "line" for several bad lines, hours out of order, blank lines counted as bad |
+
+First runs, Hank alone (no notes, no answers), the stable runner at `839f4c5`, inkling-2-mini as in "Setup", one run
+per task, 2026-12-03:
+
+| task | result | steps | minutes | requests | tokens per request (prompt / generated) | median model s | tools | notes |
+|---|---|---|---|---|---|---|---|---|
+| multifile-bug | pass | 19 | 3.9 | 19 | 10.0k / 385 | 5.3 | bash 14, edit_file 2, update_plan, run_checks, finish | the one-character fix at the cause (`month >= 2` to `month > 2` in `dates.day_number`), found by tracing booking, pricing, dates; never opened `check.sh` |
+| refactor | pass | 23 | 8.2 | 20 | 16.2k / 797 | 9.2 | bash 14, write_file 5, update_plan 2, run_checks, finish | the five files rewritten whole with `write_file`; read `check.sh` once |
+| 3d-print | **fail** (paused) | 2 | 35.1 | 6 | 10.2k / 12,954 | 438 | update_plan, bash | read `check.sh`, then four replies in a row cut at 16,384 tokens (about 440 s each), no file written; see below |
+| web-page | pass | 11 | 3.3 | 10 | 8.7k / 531 | 11.2 | bash 4, browser 2, write_file, view_image, update_plan, run_checks, finish | read `check.sh` first; the page was right at its first write (step 4); one `browser` call with the URL inside a `goto` action and none at the top, fixed at the next step |
+| research-offline | pass | 11 | 3.2 | 9 | 11.9k / 638 | 10.3 | bash 6, update_plan 2, write_file, run_checks, finish | read all 20 pages with `cat` in loops, the Sundays with `date`, the total with python; no web search; every untrusted page named with its reason |
+| long-chain | pass | 34 | 11.9 | 33 | 10.8k / 702 | 8.4 | bash 22, update_plan 3, finish 3, run_checks 2, edit_file 2, write_file, read_file | the three steps each finished at the first `finish`; no budget extension (34 of 50 steps); one request of 196 s; tests appended through a python heredoc |
+| 3d-print-openscad | pass | 33 | 9.3 | 33 | 10.5k / 530 | 6.6 | bash 18, view_image 11, update_plan 2, write_file, finish | run later, on the runner at `9002c24`, after OpenSCAD was installed: a `difference()` of three cubes written at step 4, the check passed at step 7; then 26 steps of preview renders with other cameras, 11 of them looked at |
+
+**The 3D limit: thinking instead of writing.** In the first run the model planned at step 1 (322 s, 12k tokens of
+reasoning for a five-line plan), read `check.sh` at step 2, and then wrote four replies of 16,384 tokens each (the
+reply cap, a quarter of the 64k context), about 440 s each and about 40,000 characters of reasoning, with no tool
+call: it proved the mesh correct by hand (a shared grid so that every edge is matched, ray crossings, winding), but
+never wrote the script. The kept tail of each cut reply (task 14, fix c) worked as designed; the CUT message then
+said "continue from your notes above and call a tool now", and the model continued the analysis. The stall detector
+flagged the third reply and paused the run at the fourth: 35.1 minutes, 77,727 tokens generated, no file. The check
+and the setup played no part in the failure (nothing was written for them to judge), but `check.sh` is readable, and
+its rays and edge rules are what the model tried to satisfy in its head. The attempted fix, from the owner's wording: after a
+cut reply the harness now says "Stop analysing: write your current draft to a file now with write_file or edit_file,
+even if unfinished, then run it. The checks and errors will tell you what is wrong.", and the small profile's lesson
+says "Verify by running code, not by reasoning it through in your head" (commit `9002c24`). Reruns with that runner,
+same task, same spec, no notes:
+
+| run | runner | result | steps | minutes | requests | replies cut | tokens generated |
+|---|---|---|---|---|---|---|---|
+| before | `839f4c5` (old CUT text) | fail, paused by the stall detector | 2 | 35.1 | 6 | 4 (16,384 tokens, about 440 s each) | 77,727 |
+| after | `9002c24` (new CUT text and lesson line) | fail, stopped by the foreman | 1 | 20.6 | 3 | 2 (about 430 s each), the third reply stopped after 6 minutes | 32,860 |
+
+The new wording had no effect: the reply after it went on with the proof (it was working out the faces of the ledge
+again when it was cut), so the instruction is not heard while the model thinks. The second rerun was not started, to
+save time (the owner's call). **3D geometry is a measured limit of inkling-2-mini** in this setup: no file written in
+55 minutes over two runs, while every other task passed in 3-12 minutes.
+
+Can thinking be turned down? The model's chat template has a `reasoning_effort` variable ("none" 0, "minimal" 0.1,
+"low" 0.2, "medium" 0.7, "high" 0.9; 0.9 when it is not set), which it renders as a system line "Thinking effort
+level: ...", and the GGUF recommends temperature 1.0 (we run 0.2). First, one turn of the 3D task (the spec's goal,
+one `write_file` tool, `max_tokens` 2,500) sent seven ways: plain; `reasoning_effort: "none"` at the top level;
+`chat_template_kwargs` with `reasoning_effort: "none"` or `enable_thinking: false`; `reasoning: {effort: "none"}`;
+the line "Thinking effort level: 0" or "0.1" as a system message after the task; and then the same line at 0 or 0.2
+inside the system prompt. All nine reasoned for the whole 2,500 tokens (7.4k-10.2k characters) with no tool call,
+64-66 s each. Then a small coding request (write `leap.py` with `is_leap` and `days_in_month`, one `write_file`
+tool, `max_tokens` 6,000), twice per variant:
+
+| variant | reasoning characters | completion tokens | seconds | tool call |
+|---|---|---|---|---|
+| a. plain, temperature 0.2 | 1,020 / 640 | 651 / 601 | 18 / 15 | yes / yes |
+| b. `reasoning_effort: "low"` at the top level | 945 / 967 | 705 / 704 | 18 / 18 | yes / yes |
+| c. `chat_template_kwargs: {reasoning_effort: "low"}` | 2,153 / 625 | 1,245 / 614 | 32 / 16 | yes / yes |
+| d. `chat_template_kwargs: {reasoning_effort: "none"}` | 1,024 / 2,497 | 875 / 1,151 | 22 / 29 | yes / yes |
+| e. plain, temperature 1.0 | 2,129 / 1,936 | 1,108 / 1,067 | 28 / 27 | yes / yes |
+| f. "Thinking effort level: 0.2" in the system prompt | 539 / 391 | 451 / 366 | 13 / 9 | yes / yes |
+
+The request fields (b, c, d) stay within the plain runs' spread: through LM Studio's API they do not seem to reach
+the template. Temperature 1.0 thinks about 1.7 times longer. Only the line in the system prompt (f) shortens the
+thinking, to about half on this small task (two runs each, a hint rather than a measurement), and it did nothing on
+the 3D prompt. So no switch stops the 3D overthinking. The proposal (not built) stays the cheap one: the request
+after a cut gets a quarter of `max_tokens` (4,096), so a cut that leads nowhere costs about 110 s instead of 440 s,
+and the four cut replies before the stall detector pauses about 13 minutes instead of 30. A per-model effort line
+in the system prompt could be tried on the whole benchmark later, as an A/B.
+
+**With OpenSCAD it passes.** Once the owner had installed OpenSCAD 2021.01 (apt; it runs in the bwrap sandbox, unlike
+Blender from snap), the same box as `3d-print-openscad` passed at the first try: three cubes in a `difference()`,
+written at step 4, the check green at step 7, done in 9.3 minutes, with 26 steps of preview renders after that. The
+limit is the geometry by hand (a mesh that must be closed and wound right), not 3D as such: with a CSG tool the model
+states the solid and the tool makes the mesh. A lesson change that suggests a voxel grid when no CSG tool is there
+was written and is on hold (uncommitted) while the owner thinks the 3D plan through; its two reruns were stopped at
+their first step.
+
+Honest notes. Four of the six runs opened the task's `check.sh` (allowed, as in the first benchmark), which shows the
+hidden cases: the web page was written to them. That makes the tasks easier, but equally for every model. Five of
+the six tasks took 11-34 steps and 3-12 minutes, inside this model's reach at the first try; only 3D geometry by hand
+found its limit, and the same box with OpenSCAD passed. The research task is easy for a model that reads every page (20 short pages fit in its context) and its
+fact check is a regex, so other formats of the same number (`EUR 125.1`) pass but a total written in words would
+not. The long chain did not reach 40 steps, so the budget extension was not exercised. One run per task is a first
+look, not a rate.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`
@@ -370,6 +472,10 @@ acceptance tests of this kind and are not replayed.
 - **When confused it reasons at length** (task 5: empty replies after 7-10 minutes, ~4k generated tokens per request
   instead of ~700) and it cannot tell the foreman without stopping.
 - **A wrong acceptance test costs a lot**: task 5 lost ~20 minutes to a fixture bug of the foreman's.
+- **3D geometry: it thinks instead of writing** (task 16a): on the box with a lid lip it reasons to the reply cap
+  (16,384 tokens, about 7 minutes) again and again without writing a file, even when told after a cut to write its
+  draft and run it; a measured limit of geometry by hand: the same box with OpenSCAD passed in 9.3 minutes (EVIDENCE,
+  "Benchmark: harder tasks").
 - **A new tool option goes unused until a lesson names it** (task 11 field tests): `view_image`'s `more_paths` was
   used only once the video lesson said when to use it.
 
