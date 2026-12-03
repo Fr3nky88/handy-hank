@@ -37,51 +37,33 @@ def stalled(ring: list, lim: dict) -> str:
     return ""
 
 
+RESUME = '`hank resume <id> "..."`'
+OPTIONS = {
+    "model": f"OPTIONS: name the approach or the tool in a note ({RESUME}); split the step; "
+    "write the hard piece yourself and resume; or take over.",
+    "environment": f"OPTIONS: install the missing program or allow it in the spec (writable_dirs), then {RESUME}.",
+    "spec": f"OPTIONS: fix the spec or the checks, or give the missing information, then {RESUME}.",
+}
+
+
 def diagnose(st: dict, kind: str) -> tuple[str, str]:
-    """Diagnose a stall; returns (cause, text) with cause in {"model", "spec", "environment"}."""
-    tools = [m["content"] for m in st["messages"] if m.get("role") == "tool" and isinstance(m.get("content"), str)][-8:]
+    """The likely cause of a model, stall or budget pause, and the foreman's options: (cause, text).
+
+    The evidence is the run's own, in any locale: cut replies or replies without a tool call (the model), bash exit
+    codes 126/127 or a refused write (the environment), refused finishes (the spec or its checks). Default: the model.
+    """
+    results = [m["content"] for m in st["messages"] if m.get("role") == "tool" and isinstance(m["content"], str)][-8:]
     ring = st["ring"]
-
-    model_options = (
-        'OPTIONS: give the approach or the tool in a note (`hank resume <id> "..."`); '
-        "split the spec into steps; write the hard piece yourself and resume; or take over."
-    )
-    env_options = (
-        "OPTIONS: install or configure the missing tool, or allow it in the spec "
-        '(writable_dirs, allow_docker, tools:), then `hank resume <id> "..."`.'
-    )
-    spec_options = (
-        'OPTIONS: fix the spec or the checks, or answer the missing information, then `hank resume <id> "..."`.'
-    )
-
-    env_words = ("command not found", "no such file or directory", "permission denied", "not allowed", "denied")
-    for content in reversed(tools):
-        if content.startswith("rc=127"):
-            text = f"LIKELY CAUSE: the environment (bash: command not found (rc=127))\n{env_options}"
-            return "environment", text
-        for line in content.splitlines():
-            if any(w in line.lower() for w in env_words):
-                text = f"LIKELY CAUSE: the environment ({line.strip()[:100]})\n{env_options}"
-                return "environment", text
-
-    if kind == "model" or st["cuts"] > 0 or (ring and ring[-1][1] is None):
-        ev = f"{st['cuts']} replies cut at the reply limit" if st["cuts"] > 0 else "replies without a tool call"
-        text = f"LIKELY CAUSE: the model ({ev})\n{model_options}"
-        return "model", text
-
-    refused = [t for t in tools if t.startswith("FINISH REFUSED")]
-    last_action = ring[-1][0] if ring else ""
-    if len(refused) >= 2 or last_action.startswith("run_checks"):
-        name = None
-        for content in reversed(tools):
-            if content.startswith("FINISH REFUSED"):
-                m = re.search(r"\[([^\]]+)\] FAILED", content)
-                if m:
-                    name = m.group(1)
-                break
-        ev = f"check '{name}' fails at every finish" if name else "the checks fail at every finish"
-        text = f"LIKELY CAUSE: the spec or the checks ({ev})\n{spec_options}"
-        return "spec", text
-
-    text = f"LIKELY CAUSE: the model (no progress)\n{model_options}"
-    return "model", text
+    cause, why = "model", "no progress"
+    env = next((r for r in reversed(results) if r.startswith(("rc=126", "rc=127")) or "not allowed outside" in r), "")
+    refused = [r for r in results if r.startswith("FINISH REFUSED")]
+    if kind == "model" or st["cuts"]:
+        why = f"{st['cuts']} replies cut at the reply limit"
+    elif ring and ring[-1][1] is None:
+        why = "replies without a tool call"
+    elif env:
+        cause, why = "environment", " ".join(env.splitlines()[:2])[:150]
+    elif len(refused) >= 2:
+        name = re.search(r"\[([^\]]+)\] FAILED", refused[-1])
+        cause, why = "spec", f"check '{name[1]}' fails at every finish" if name else "the checks fail at every finish"
+    return cause, f"LIKELY CAUSE: the {'spec or the checks' if cause == 'spec' else cause} ({why})\n{OPTIONS[cause]}"

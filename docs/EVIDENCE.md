@@ -414,10 +414,11 @@ Per-run rows (`hank stats`, inkling-2-mini, small profile; minutes include the m
 | `bench/3d-print` | paused (`model`) | 1 | 9.5 | 5,073 | |
 | `bench/bugfix` | done | 10 | 1.2 | 4,728 | |
 
-The diagnosis rules are a heuristic on the signals Hank records (the last 8 tool results, the stall ring, the cut
-count): an environment word in a result ("command not found", `rc=127`, "No such file or directory", "Permission
-denied", "denied", "not allowed") first, then the model (cuts, replies without a tool), then the spec (the same
-check refused at two finishes), else the model.
+The diagnosis reads only signals that mean the same in every language: the model when replies were cut or came
+without a tool call; the environment when a recent bash result exited 126 or 127 (a program cannot run or is
+missing) or a write was refused; the spec or its checks when the last 8 tool results hold two refused finishes; else
+the model. The review dropped Hank's first version, which matched words such as "denied" or "No such file" in any
+recent result: a grep line or the model's own wrong path read as the environment.
 
 ## Judge checks (task 14)
 

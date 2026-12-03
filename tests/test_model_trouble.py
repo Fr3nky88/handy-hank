@@ -79,7 +79,7 @@ def test_the_diagnosis_names_the_environment_when_a_program_is_missing(tmp_path,
     assert st["question_kind"] == "stall"
     lines = st["question"].splitlines()
     cause = next(x for x in lines if x.startswith("LIKELY CAUSE:"))
-    assert "environment" in cause and "command not found" in cause
+    assert "environment" in cause and "rc=127" in cause
     assert any(x.startswith("OPTIONS:") and "install" in x for x in lines)
     assert end(tmp_path)["cause"] == "environment"
 

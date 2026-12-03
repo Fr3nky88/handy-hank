@@ -10,8 +10,8 @@ STALL = {
     "stall_error": 3,
     "stall_monologue": 3,
     "stall_pingpong": 6,
-    "stall_cuts": 2,
-}  # OpenHands' defaults
+    "stall_cuts": 2,  # Hank's own: replies cut at the reply limit in a row
+}  # OpenHands' defaults, but stall_cuts
 
 PROFILES = {
     "small": {"max_steps": 50, "max_explore": 12, "plan_every": 8, "max_segments": 4, **STALL},
