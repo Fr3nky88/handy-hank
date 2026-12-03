@@ -1,0 +1,5 @@
+- Search with web_search, then read the sources themselves with web_fetch: a search snippet is not a source.
+- Prefer primary sources (official documentation, the organization itself, papers, the publisher of the data) and recent ones; note the date of each.
+- Cite every fact with the URL it comes from, and quote numbers, names and dates exactly.
+- Keep facts and inference apart: what the sources say, what you conclude from them, and what you could not confirm. When sources disagree, say so and give both.
+- Look for a second independent source for each important claim; stop searching when new sources only repeat what you have.
