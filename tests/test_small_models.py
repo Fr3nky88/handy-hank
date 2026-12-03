@@ -1,0 +1,74 @@
+"""Help for small models: edit feedback and guards, a bash-edit reminder, per-model request options."""
+
+import json
+import types
+
+import pytest
+from conftest import call, hank, reply
+
+from handyhank import config
+from handyhank.tools import Toolbox
+
+
+@pytest.fixture
+def box(tmp_path, monkeypatch):
+    monkeypatch.setitem(config.CFG, "sandbox", False)
+    (tmp_path / "tmp").mkdir()
+    return Toolbox({}, str(tmp_path), types.SimpleNamespace(tmp=str(tmp_path / "tmp")))
+
+
+def test_edit_answers_with_the_changed_lines(box, tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\ny = 1\nz = 1\n")
+    out = box.edit_file("a.py", "y = 1", "y = 2")
+    assert out.startswith("OK")
+    assert "2: y = 2" in out  # the edited region, numbered, so the model sees the result without reading again
+
+
+def test_edits_that_break_parsing_are_rejected(box, tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n")
+    out = box.edit_file("a.py", "x = 1", "x = (1")
+    assert out.startswith("ERROR") and "SyntaxError" in out
+    assert (tmp_path / "a.py").read_text() == "x = 1\n"  # file untouched
+    (tmp_path / "c.json").write_text('{"a": 1}\n')
+    assert box.edit_file("c.json", '"a": 1', '"a": ').startswith("ERROR")
+    assert box.write_file("d.yml", "a: [1, 2\n").startswith("ERROR")
+    assert box.write_file("e.py", "def f():\n    return 1\n").startswith("OK")
+
+
+def test_a_missed_edit_shows_the_closest_line(box, tmp_path):
+    (tmp_path / "a.py").write_text("alpha = 1\nbeta = 2\n")
+    out = box.edit_file("a.py", "beta = 3", "beta = 4")
+    assert out.startswith("ERROR") and "2: beta = 2" in out
+
+
+def test_editing_source_through_bash_gets_a_reminder(box):
+    heredoc = "python3 - <<'EOF'\nopen('a.py', 'w').write('x = 1')\nEOF"
+    assert "edit_file" in box.bash(heredoc)
+    assert "edit_file" in box.bash("sed -i 's/x/y/' a.py")
+    assert "edit_file" not in box.bash("ls")
+
+
+def models_config(url, **extra):
+    return {"sandbox": False, "models": {"m": {"url": url, "model": "fake", **extra}}}
+
+
+def test_extra_body_is_merged_into_every_request(tmp_path, fake, spec):
+    script, seen, _, url = fake
+    script += [reply([call("write_file", path="hello.txt", content="hi\n")]), reply([call("finish", summary="ok")])]
+    r = hank(tmp_path, url, "run", spec, config=models_config(url, extra_body={"reasoning_effort": "low"}))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert all(body["reasoning_effort"] == "low" for body in seen)
+
+
+@pytest.mark.parametrize("send", [False, True])
+def test_reasoning_of_the_current_chain_is_sent_back_only_when_asked(tmp_path, fake, spec, send):
+    script, seen, _, url = fake
+    first = reply([call("write_file", path="hello.txt", content="hi\n")])
+    first["choices"][0]["message"]["reasoning_content"] = "I will write hello.txt first."
+    script += [first, reply([call("finish", summary="ok")])]
+    r = hank(tmp_path, url, "run", spec, config=models_config(url, send_reasoning=send))
+    assert r.returncode == 0, r.stdout + r.stderr
+    sent = [m for m in seen[1]["messages"] if m["role"] == "assistant"]
+    assert (sent[-1].get("reasoning_content") == "I will write hello.txt first.") is send
+    assert all("reasoning_content" not in m for m in seen[1]["messages"] if m["role"] != "assistant")
+    assert json.dumps(seen[0]).count("reasoning_content") == 0
