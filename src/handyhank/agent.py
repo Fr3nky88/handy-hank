@@ -45,7 +45,7 @@ def new_state(spec: dict, wt: str, run) -> dict:
     return {
         "spec": spec, "wt": wt, "status": "running", "started": time.time(), "base_commit": head_commit(wt),
         "step": 0, "segment": 1, "score": run_checks(spec, wt)[2], "no_tool": 0, "since_progress": 0, "ring": [],
-        "tokens": {"prompt": 0, "completion": 0, "requests": 0},
+        "steps_done": [], "tokens": {"prompt": 0, "completion": 0, "requests": 0},
         "messages": [
             {"role": "system", "content": system_prompt(spec, wt, run.tmp)},
             {"role": "user", "content": first_message(spec, wt)},
@@ -153,7 +153,7 @@ class Agent:
     @tool
     def run_checks(self) -> str:
         """Run the acceptance checks defined by the foreman and return the outcome."""
-        return run_checks(self.spec, self.wt)[1]
+        return self.checks()[1]
 
     @tool
     def ask_foreman(self, question: Annotated[str, "complete question with the context needed"]) -> str:
@@ -175,13 +175,31 @@ class Agent:
 
     @tool
     def finish(self, summary: Annotated[str, "what you did and why, and what you could not verify"]) -> str:
-        """Close the task. The acceptance checks are run again: if they fail, finish is refused."""
-        ok, result, _ = run_checks(self.spec, self.wt)
+        """Close the task (or its current STEP). The checks are run again: if they fail, finish is refused."""
+        ok, result, _ = self.checks()
         if not ok:
             return "FINISH REFUSED: checks fail.\n" + result
         raise Finished(summary, result)
 
     # --- loop
+    def checks(self) -> tuple:
+        """Run the checks of the current spec step."""
+        return run_checks(self.spec, self.wt, len(self.st["steps_done"]))
+
+    def next_step(self, summary: str) -> bool:
+        """A step of a staged spec is done: restart the conversation at the next step (False on the last step)."""
+        st, n = self.st, len(self.spec.get("steps") or [])
+        if len(st["steps_done"]) + 1 >= n:
+            return False
+        st["steps_done"].append(summary)
+        self.run.event("step_done", step=len(st["steps_done"]), of=n, summary=summary[:200])
+        self.run.log(f"== STEP {len(st['steps_done'])} of {n} done; the conversation restarts at the next step")
+        first = {"role": "user", "content": first_message(self.spec, self.wt, st["steps_done"])}
+        # score None: a finished step is progress, so this segment ends with an extension (see end_segment)
+        st.update(messages=[st["messages"][0], first], score=None, ring=[], since_progress=0)
+        st.pop("plan", None)
+        return True
+
     def call(self, name: str, args: dict) -> str:
         if self.max_explore is not None and explores(name, args) and self.st["since_progress"] >= self.max_explore:
             return (
@@ -294,6 +312,8 @@ class Agent:
                 msgs += [{"role": "tool", "tool_call_id": c.get("id", ""), "content": PAUSED} for c in calls[i + 1 :]]
                 result = "paused"
             except Finished as f:
+                if self.next_step(f.summary):
+                    break  # the next step has a new conversation: the rest of this turn belongs to the old one
                 st.update(status="done", summary=f.summary, checks=f.checks)
                 msgs.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": "OK"})
                 result = "finished"
@@ -334,17 +354,14 @@ class Agent:
     def end_segment(self) -> None:
         """Out of steps: one more segment if the checks improved (up to the cap), else a pause for the foreman."""
         st, before = self.st, self.st["score"]
-        _, checks, st["score"] = run_checks(self.spec, self.wt)
-        if st["score"] > before and st["segment"] < self.max_segments:
+        _, checks, st["score"] = self.checks()
+        improved = before is None or st["score"] > before  # None: a step was finished in this segment
+        if improved and st["segment"] < self.max_segments:
             st["segment"] += 1
             self.run.event("budget", segment=st["segment"], before=before, after=st["score"])
             st["messages"].append({"role": "user", "content": f"Budget extended: {self.max_steps} more steps."})
             return
-        why = (
-            "the checks did not improve"
-            if st["score"] <= before
-            else f"the cap of {self.max_segments} segments is reached"
-        )
+        why = f"the cap of {self.max_segments} segments is reached" if improved else "the checks did not improve"
         question = (
             f"Out of steps: segment {st['segment']} used its {self.max_steps} steps and {why}. "
             f'`hank resume <id> "..."` grants one more segment. Last checks:\n{checks}'

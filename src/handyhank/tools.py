@@ -401,11 +401,18 @@ class Toolbox:
         raise Pause("Web search requested: " + query, "search")
 
 
-def run_checks(spec, wt):
-    """Run the spec's checks: (all passed, the results as text, a score: checks passing minus error lines)."""
+def step_checks(spec, k):
+    """The checks of spec step k (from 0): its own, plus the spec's on the last step; without steps, the spec's."""
+    steps = spec.get("steps") or [{}]
+    own = steps[k].get("checks", [])
+    return [*own, *spec.get("checks", [])] if k == len(steps) - 1 else own
+
+
+def run_checks(spec, wt, k=0):
+    """Run the checks of spec step k: (all passed, the results as text, a score: checks passing minus error lines)."""
     res, ok, score = [], True, 0
     opts = dict(shell=True, cwd=wt, capture_output=True, text=True, env=task_env())
-    for c in spec.get("checks", []):
+    for c in step_checks(spec, k):
         t = time.time()
         try:
             r = subprocess.run(c["cmd"], timeout=int(c.get("timeout", 1500)), **opts)

@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from .config import CFG, PKG_DIR, USER_LESSONS_DIR
+from .tools import step_checks
 from .util import cut
 
 PKG_LESSONS = PKG_DIR / "lessons"
@@ -58,15 +59,24 @@ def system_prompt(spec, wt, rt):
     )
 
 
-def first_message(spec, wt):
+def bullets(title, items):
+    """A titled list, one item per line ("" without items)."""
+    return f"\n\n{title}:\n" + "\n".join("- " + i for i in items) if items else ""
+
+
+def first_message(spec, wt, done=()):
     files = subprocess.run(["git", "ls-files"], cwd=wt, capture_output=True, text=True).stdout
     files = "\n".join(f for f in files.splitlines() if not f.startswith(("node_modules/", ".mvn/")))
     msg = "TASK: " + spec.get("title", "") + "\n\n" + spec["goal"].strip()
-    if spec.get("acceptance"):
-        msg += "\n\nACCEPTANCE CRITERIA:\n" + "\n".join("- " + c for c in spec["acceptance"])
-    if spec.get("checks"):
+    steps, k = spec.get("steps") or [], len(done)
+    if steps:  # one step at a time: the finished ones by their summaries, the later ones by their first line
+        later = [s["goal"].strip().splitlines()[0] for s in steps[k + 1 :]]
+        msg += bullets("Done", done) + f"\n\nSTEP {k + 1} of {len(steps)} (call finish when it is done):\n"
+        msg += steps[k]["goal"].strip() + bullets("Next", later)
+    msg += bullets("ACCEPTANCE CRITERIA", spec.get("acceptance"))
+    if checks := step_checks(spec, k):
         msg += "\n\nAUTOMATED CHECKS (run_checks, re-run at finish): " + "; ".join(
-            f"{c['name']}: {c['cmd']}" for c in spec["checks"]
+            f"{c['name']}: {c['cmd']}" for c in checks
         )
     for rel in spec.get("context_files", []):
         with contextlib.suppress(OSError):
