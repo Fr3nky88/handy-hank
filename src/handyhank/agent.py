@@ -112,11 +112,13 @@ def llm(m, messages: list, tools: list, room=None) -> dict:
             with urllib.request.urlopen(req, timeout=m["timeout"]) as r:
                 return json.load(r)
         except (OSError, http.client.HTTPException) as e:  # refused, dropped, timed out, HTTP errors
-            if isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429:  # 429: busy, try later
-                raise  # the request itself is wrong: a retry would get the same answer
-            if wait is None:
+            http_error = isinstance(e, urllib.error.HTTPError)
+            client = http_error and e.code < 500 and e.code != 429  # 429: busy, try later
+            if wait is None or client:  # a 4xx gets the same answer, but LM Studio also sends 400 when its engine dies
+                tries = "" if client else f" after {len(m['retry_waits'])} retries"
+                detail = e.read().decode(errors="replace").strip()[:300] if http_error else ""
                 raise Pause(
-                    f"The model server failed after {len(m['retry_waits'])} retries: {e}. Once it works again, "
+                    f"The model server failed{tries}: {e} {detail}\nOnce it works again, "
                     '`hank resume <id> "go on"` continues the run.',
                     "error",
                 ) from e

@@ -62,14 +62,14 @@ def test_a_server_that_stays_down_pauses_and_resume_continues(tmp_path, fake, sp
     assert answered(msgs)
 
 
-def test_a_client_error_fails_at_once(tmp_path, fake, spec):
+def test_a_client_error_pauses_at_once(tmp_path, fake, spec):
     script, seen, _, url = fake
-    script += [400]  # the request itself is wrong: a retry would get the same answer
+    script += [400]  # no retry (the same request gets the same answer), but a pause: LM Studio sends 400 on a crash
     r = hank(tmp_path, url, "run", spec, config=config(url))
-    assert r.returncode == 1, r.stdout + r.stderr
+    assert r.returncode == 3, r.stdout + r.stderr
     assert len(seen) == 1
     st = state(tmp_path)
-    assert st["status"] == "failed" and "400" in st["reason"]
+    assert st["status"] == "needs_input" and st["question_kind"] == "error" and "400" in st["question"]
 
 
 def test_ctrl_c_during_a_model_request_pauses(tmp_path, fake, spec):
