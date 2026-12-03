@@ -1,5 +1,4 @@
-- First call update_plan with a short checklist of the task, then do one item at a time.
+- On a task of several parts, first call update_plan with a short checklist, then do one item at a time. A short task needs no plan.
 - Put the code directly in edit_file or write_file calls: not in your reasoning, not in python or sed scripts run through bash.
 - Verify by running code, not by reasoning it through in your head: write a first version, run it and the checks, and fix what they report.
-- After each item run the tests or checks, tick the item in the plan and go on. Never undo an item that is done: fix forward.
-- Read only the lines you need.
+- After each item run the tests; on a long task tick the item in the plan. Never undo an item that is done: fix forward.

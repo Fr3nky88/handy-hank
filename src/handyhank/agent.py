@@ -200,7 +200,7 @@ class Agent:
     # --- control tools (the work tools live in Toolbox)
     @tool
     def run_checks(self) -> str:
-        """Run the acceptance checks defined by the foreman and return the outcome."""
+        """Run the acceptance checks defined by the foreman and return the outcome (finish runs them too)."""
         return self.checks()[1]
 
     @tool
@@ -229,7 +229,7 @@ class Agent:
 
     @tool
     def finish(self, summary: Annotated[str, "what you did and why, and what you could not verify"]) -> str:
-        """Close the task (or its current STEP). The checks are run again: if they fail, finish is refused."""
+        """Close the task (or its current STEP). It runs the acceptance checks itself and is refused if they fail."""
         ok, result, _ = self.checks()
         if not ok:
             return "FINISH REFUSED: checks fail.\n" + result

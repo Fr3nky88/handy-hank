@@ -28,7 +28,7 @@ def system_prompt(tmp_path, monkeypatch, spec):
 
 def test_a_small_model_gets_the_working_method(system_prompt):
     lesson = system_prompt("small").partition("HOW TO WORK:\n")[2]
-    for words in ("update_plan", "one item at a time", "edit_file", "fix forward", "only the lines you need"):
+    for words in ("update_plan", "one item at a time", "edit_file", "fix forward", "needs no plan"):
         assert words in lesson
 
 
