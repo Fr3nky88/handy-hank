@@ -1,0 +1,9 @@
+title: bench feature
+goal: |
+  Add an option to the wordfreq CLI: `--stopwords FILE`, whose words are not counted. The file has one word per line;
+  case does not matter, spaces around a word are ignored, and blank lines and lines starting with # are skipped.
+  Without the option, the output stays as it is. Add a test of the new option in tests/. Run the tests with:
+  python3 -m unittest -q
+checks:
+  - name: bench
+    cmd: bash {task}/check.sh

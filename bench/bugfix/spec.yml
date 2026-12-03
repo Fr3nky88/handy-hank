@@ -1,0 +1,7 @@
+title: bench bugfix
+goal: |
+  The test in tests/test_invoice.py fails: the total of an invoice is wrong for some amounts. Find the cause and fix
+  it in the package invoicer/. Do not change the tests. Run them with: python3 -m unittest -q
+checks:
+  - name: bench
+    cmd: bash {task}/check.sh

@@ -1,0 +1,8 @@
+title: bench lint
+goal: |
+  Clean up the package shelf/ so that `ruff check .` and `ruff format --check .` pass with the settings in
+  pyproject.toml. Fix the code itself: do not change pyproject.toml, add no `noqa` comments and no other ruff
+  settings, and do not change the tests. The tests must still pass: python3 -m unittest -q
+checks:
+  - name: bench
+    cmd: bash {task}/check.sh

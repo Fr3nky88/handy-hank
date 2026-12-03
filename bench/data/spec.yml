@@ -1,0 +1,14 @@
+title: bench data
+topics: [data]
+outputs: [summary.md, chart.png]
+goal: |
+  orders.csv has one order per line. The revenue of an order is quantity times unit_price. Cancelled orders (status
+  `cancelled`) do not count; a return has a negative quantity and counts as negative revenue.
+  1. summary.md: a Markdown table with the columns `month` and `revenue`, one row per month (YYYY-MM) in calendar
+     order, then a last row `total`. Each revenue is a plain number with two decimals (no thousands separator, no
+     currency). After the table, a line `Best month: YYYY-MM` that names the month with the highest revenue.
+  2. chart.png: a bar chart of the revenue per month, at least 800x500 pixels.
+  Do not change orders.csv.
+checks:
+  - name: bench
+    cmd: bash {task}/check.sh

@@ -1,0 +1,12 @@
+[project]
+name = "shelf"
+version = "0.4.0"
+description = "A small catalog of books"
+requires-python = ">=3.10"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]

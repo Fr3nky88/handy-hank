@@ -1,0 +1,5 @@
+[project]
+name = "invoicer"
+version = "0.3.1"
+description = "Invoices with amounts in cents"
+requires-python = ">=3.10"

@@ -1,0 +1,8 @@
+title: bench api-change
+goal: |
+  The local library geokit/ was upgraded to 2.0, and tripcalc/ still uses its 1.x API, so the tests fail. Adapt
+  tripcalc/ to geokit 2.0 (the changes are in geokit/CHANGELOG.md). Do not change geokit/ or the tests. Run the
+  tests with: python3 -m unittest -q
+checks:
+  - name: bench
+    cmd: bash {task}/check.sh

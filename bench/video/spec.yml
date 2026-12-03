@@ -1,0 +1,10 @@
+title: bench video
+topics: [video]
+outputs: [title.mp4]
+goal: |
+  Make title.mp4, a 3-second title card: 1280x720, 30 fps, H.264 (yuv420p), no audio. The text "HANDY HANK" in
+  white, centered, on a dark blue background (#1B2A4A). It fades in from black during the first 0.5 s and fades out
+  to black during the last 0.5 s.
+checks:
+  - name: bench
+    cmd: bash {task}/check.sh

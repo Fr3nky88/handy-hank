@@ -1,0 +1,62 @@
+order_id,date,region,product,quantity,unit_price,status
+A1037,2026-02-18,South,Chair mat,3,29.95,paid
+A1021,2026-02-06,North,"Notebook, A5",7,4.90,paid
+A1036,2026-01-12,East,Monitor arm,-1,64.00,paid
+A1024,2026-05-20,East,Chair mat,2,29.95,paid
+A1051,2026-02-25,South,"Cable, USB-C 2m",12,8.75,paid
+A1048,2026-03-01,East,Monitor arm,1,64.00,paid
+A1018,2026-06-20,North,Pen set,12,12.50,paid
+A1042,2026-05-13,East,Desk lamp,3,39.99,paid
+A1049,2026-03-08,West,Pen set,6,12.50,paid
+A1028,2026-03-14,South,Monitor arm,4,64.00,paid
+A1008,2026-03-27,West,Monitor arm,11,64.00,paid
+A1001,2026-03-10,South,Chair mat,11,29.95,paid
+A1005,2026-02-03,South,Desk lamp,8,39.99,paid
+A1020,2026-02-10,North,Pen set,3,12.50,paid
+A1031,2026-05-01,West,Chair mat,-2,29.95,paid
+A1016,2026-02-24,East,"Cable, USB-C 2m",12,8.75,paid
+A1027,2026-05-23,South,Pen set,-2,12.50,paid
+A1022,2026-04-27,North,Desk lamp,11,39.99,cancelled
+A1034,2026-02-10,North,Desk lamp,10,39.99,paid
+A1041,2026-05-02,East,"Notebook, A5",-3,4.90,paid
+A1040,2026-05-26,North,"Cable, USB-C 2m",4,8.75,paid
+A1013,2026-06-12,West,Pen set,2,12.50,paid
+A1011,2026-03-15,South,Desk lamp,10,39.99,paid
+A1055,2026-01-18,South,"Notebook, A5",-3,4.90,paid
+A1029,2026-05-10,West,"Cable, USB-C 2m",4,8.75,paid
+A1052,2026-01-19,South,"Notebook, A5",8,4.90,paid
+A1003,2026-02-03,North,Monitor arm,4,64.00,paid
+A1014,2026-04-01,North,Chair mat,7,29.95,paid
+A1059,2026-06-08,West,Monitor arm,1,64.00,paid
+A1050,2026-04-09,West,Pen set,8,12.50,paid
+A1026,2026-02-22,West,Pen set,5,12.50,paid
+A1032,2026-03-02,South,Desk lamp,9,39.99,paid
+A1025,2026-01-01,West,Desk lamp,-3,39.99,paid
+A1057,2026-02-16,East,"Notebook, A5",10,4.90,cancelled
+A1061,2026-02-14,East,Monitor arm,40,64.00,cancelled
+A1002,2026-06-08,South,Chair mat,3,29.95,paid
+A1033,2026-02-28,South,"Notebook, A5",2,4.90,paid
+A1010,2026-05-06,East,Desk lamp,-2,39.99,paid
+A1035,2026-03-05,West,"Notebook, A5",6,4.90,paid
+A1004,2026-04-05,East,Chair mat,10,29.95,paid
+A1007,2026-06-12,North,"Cable, USB-C 2m",11,8.75,paid
+A1039,2026-03-09,South,Pen set,1,12.50,paid
+A1012,2026-05-16,South,Monitor arm,4,64.00,paid
+A1045,2026-03-26,East,Chair mat,-3,29.95,paid
+A1056,2026-06-02,East,Chair mat,9,29.95,paid
+A1046,2026-01-04,West,"Notebook, A5",5,4.90,paid
+A1017,2026-02-23,South,Chair mat,6,29.95,paid
+A1006,2026-03-12,West,Pen set,8,12.50,paid
+A1038,2026-06-05,North,"Notebook, A5",8,4.90,paid
+A1019,2026-05-23,East,Monitor arm,1,64.00,paid
+A1043,2026-03-03,South,Desk lamp,1,39.99,paid
+A1015,2026-02-05,East,"Cable, USB-C 2m",12,8.75,paid
+A1047,2026-04-13,West,Desk lamp,3,39.99,paid
+A1058,2026-05-17,East,"Notebook, A5",10,4.90,paid
+A1044,2026-06-01,North,"Notebook, A5",9,4.90,paid
+A1009,2026-05-20,West,Chair mat,3,29.95,paid
+A1054,2026-05-17,West,Chair mat,-3,29.95,paid
+A1023,2026-02-10,East,"Notebook, A5",7,4.90,paid
+A1053,2026-02-04,West,"Notebook, A5",-1,4.90,paid
+A1030,2026-01-11,North,"Cable, USB-C 2m",8,8.75,cancelled
+A1060,2026-02-17,South,Chair mat,1,29.95,cancelled
