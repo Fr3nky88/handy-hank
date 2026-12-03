@@ -186,8 +186,10 @@ when a segment reaches the profile's segment length or the conversation reaches 
 then restarts the conversation from `[system, task, summary, current plan]`.
 
 **Runs should not fail.** A run ends as `done` or as a resumable pause (`needs_input` with a summary and a question for
-the foreman); `hank resume` continues it. Step budget, stalls and transient server errors (after retries with backoff)
-all become pauses. `failed` is left for what cannot be resumed (a broken spec, a missing repo).
+the foreman); `hank resume` continues it. Step budget, stalls, interrupts (Ctrl-C, SIGTERM) and transient server
+errors (connection refused or dropped, timeouts, HTTP 5xx, after retries with the model's `retry_waits`, default 5, 20
+and 60 s) all become pauses. `failed` is left for what cannot be resumed (a broken spec, a missing repo, an HTTP 4xx:
+the request itself is wrong). With no tool call pending, the foreman's answer reaches the model as a user message.
 
 **Dynamic budget instead of a fixed step limit.** The profile gives the initial budget (`max_steps`). When it runs out,
 the runner runs the checks once and compares them with the start of the segment (more checks passing, or fewer error

@@ -37,6 +37,7 @@ How the numbers are measured:
 | 6 | foreman messages, events, `watch`, `status` (2 stopped attempts, then 4 stages) | 156 | 121 | 2.82M / 231k | all 20 tests green, lint clean; stages 2 and 3 closed with `finish` | rewrote `status`/`watch` (112 → 66 lines) and the event code; two setup faults of the foreman's fixed |
 | 7 | small-model aids: edit feedback and parse guard, closest match, bash-edit reminder, per-model `extra_body` and `send_reasoning` (2 stages) | 44 | 14 | 0.73M / 26k | 27 tests green; both stages closed with `finish` | made the code shorter (parse table, edit snippet, reasoning filter); added the missing-argument check |
 | 8 | lessons per profile and per model; the small profile's working method as a lesson (1 stage, `send_reasoning` on) | 19 | 4 | 0.27M / 6k | 33 tests green; closed with `finish` | restored the lesson's list markers; model resolved before any setup, with a one-line error for an unknown name |
+| 9a | runs that do not fail: server errors retried then a pause, Ctrl-C and SIGTERM a pause, the answer a user message when no call is pending (2 stages, working method only in the lesson) | 47 | 9 | 0.80M / 13k | 39 tests green; both stages closed with `finish` | one loop made plainer (`answer_open_calls`) |
 
 ## Per-run data (how the worker model behaves)
 
@@ -58,6 +59,8 @@ inkling-2-mini; other models will be added as they are tried.
 | 7 stage A of 2 (how-to-work header) | 19 (finished) | 17 | 0 | 14.2k | 776 | 14 s | 0 | bash 6, edit_file 6, read_file 2, update_plan 2, run_checks 2, finish 1 |
 | 7 stage B of 2 (how-to-work header) | 25 (finished) | 23 | 0 | 21.2k | 568 | 12 s | 0 | edit_file 9, bash 7, read_file 5, update_plan 2, run_checks 1, finish 1 |
 | 8 (how-to-work header, `send_reasoning` on) | 19 (finished) | 19 | 0 | 14.0k | 298 | 7 s | 0 | bash 10, edit_file 3, update_plan 3, write_file 1, run_checks 1, finish 1 |
+| 9a stage 1 of 2 (lesson only, no header in the spec) | 27 (finished) | 27 | 0 | 19.4k | 234 | 5 s | 0 | bash 20, edit_file 5, run_checks 1, finish 1 |
+| 9a stage 2 of 2 (lesson only) | 20 (finished) | 18 | 0 | 15.3k | 360 | 10 s | 0 | bash 18, run_checks 1, finish 1 |
 
 Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
 model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
@@ -74,6 +77,11 @@ characters): ~300 generated tokens per request against 568-776 in task 7, a medi
 no slow step in either, and a lower `edit_file` share (3 of 19 steps, plus one `write_file`, against 6-9 of 19-25),
 since this task had only three small edits and half of its `bash` calls were whole-file reads with `cat`. One small
 run, so a hint, not a result: the next runs, without the header in the spec, will tell more.
+Task 9a was that run: the working method only in the `profile-small` lesson, `send_reasoning` on. Both stages
+finished on their own in about 4.5 minutes each, with few generated tokens (234 and 360 per request) and no slow step, but
+the model never called `update_plan` and edited through python heredocs again (5 `edit_file` of 27 steps in stage 1,
+none of 20 in stage 2, against 6-9 per stage in task 7). The spec gave the exact code, so the method did not decide
+the outcome here; on a harder stage it would. Stage 2 put two calls in one turn twice, the first batching seen.
 
 ## Saving on the paid foreman, per task
 
