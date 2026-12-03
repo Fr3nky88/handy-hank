@@ -1,0 +1,17 @@
+title: bench 3d-print-openscad
+topics: [3d]
+outputs: [box.stl]
+goal: |
+  Make a printable box with a lid lip, as an STL file made by a script, with OpenSCAD or with Python.
+  - The script stays in the repo: either box.scad (`openscad -o box.stl box.scad` writes box.stl) or make_box.py, a
+    Python script that uses only the standard library (`python3 make_box.py` writes box.stl).
+  - Units are millimetres. Outer size 60 x 40 x 30 (x, y, z). The box stands on z = 0 with one outer corner at the
+    origin, so it fills x 0..60, y 0..40, z 0..30. It is open at the top.
+  - The floor is 2 mm thick, and the four walls are 2 mm thick from the floor up to z = 27.
+  - The lid lip: from z = 27 up to the top, the inner side of each wall is cut back by 1 mm (the walls are 1 mm
+    thick there), so that a 58 x 38 lid can rest on the 1 mm ledge at z = 27.
+  - Printable: one closed surface without inner faces, every edge shared by exactly two triangles, every triangle
+    facing outward.
+checks:
+  - name: bench
+    cmd: bash {task}/check.sh
