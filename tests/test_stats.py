@@ -74,6 +74,7 @@ def test_stats_gives_one_row_per_run_from_its_state_and_events(tmp_path):
         "no_tool": 1,
         "tools": {"bash": 2, "edit_file": 1, "finish": 1},
         "finished": True,
+        "judge_tokens": 0,  # the tokens of judge checks, apart from the run's own
     }
     # a run older than events.jsonl: what state.json has, the rest empty
     assert old["id"] == "20261202-090000-old-run" and old["status"] == "max_steps" and old["finished"] is False

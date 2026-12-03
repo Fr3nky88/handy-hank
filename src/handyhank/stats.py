@@ -23,6 +23,9 @@ def run_stats(d):
     replies = [e for e in events if e["kind"] == "reply"]
     secs = [e["secs"] for e in replies]
     tk, n = st["tokens"], max(st["tokens"]["requests"], 1)
+    judge_tokens = sum(
+        e.get("prompt_tokens", 0) + e.get("completion_tokens", 0) for e in events if e["kind"] == "judge"
+    )
     return {
         "id": Path(d).name, "title": st["spec"].get("title", ""), "model": st.get("model", ""),
         "status": st["status"], "steps": st["step"], "requests": tk["requests"],
@@ -33,6 +36,7 @@ def run_stats(d):
         "no_tool": sum(e["calls"] == 0 for e in replies) if secs else None,
         "tools": dict(Counter(e["tool"] for e in events if e["kind"] == "step").most_common()),
         "finished": st["status"] == "done",
+        "judge_tokens": judge_tokens,
     }  # fmt: skip
 
 

@@ -26,6 +26,7 @@ from .toolkit import Pause, tool
 from .util import cut, tail
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) handyhank/1.0"
+IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".gif")  # image file extensions
 HOME = os.path.expanduser("~")
 CHROMES = ("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser")
 
@@ -125,13 +126,13 @@ class Toolbox:
         for f in files:
             self.check_read(f)
         text = "Image requested with view_image: " + ", ".join(paths)
-        try:
-            data, mime = contact_sheet(files), "image/jpeg"
-            text += " (side by side, left to right)" if len(paths) > 1 else ""
-        except ImportError:  # no Pillow: the first image as it is
-            data, mime = Path(files[0]).read_bytes(), "image/png" if files[0].lower().endswith(".png") else "image/jpeg"
-            text += f" (Pillow is not installed: only {paths[0]} is shown)" if len(paths) > 1 else ""
-        url = f"data:{mime};base64," + base64.b64encode(data).decode()
+        url, no_pillow = image_url(files)
+        if len(paths) > 1:
+            text += (
+                f" (Pillow is not installed: only {paths[0]} is shown)"
+                if no_pillow
+                else " (side by side, left to right)"
+            )
         content = [{"type": "text", "text": text}, {"type": "image_url", "image_url": {"url": url}}]
         return {"role": "user", "content": content}
 
@@ -432,11 +433,25 @@ def contact_sheet(files, gap=10):
     return buf.getvalue()
 
 
-def run_checks(spec, wt, k=0):
+def image_url(files):
+    """The images side by side as one data URL, and whether Pillow was missing (then only the first, as it is)."""
+    try:
+        data, mime, no_pillow = contact_sheet(files), "image/jpeg", False
+    except ImportError:
+        data, no_pillow = Path(files[0]).read_bytes(), True
+        mime = "image/png" if str(files[0]).lower().endswith(".png") else "image/jpeg"
+    return f"data:{mime};base64," + base64.b64encode(data).decode(), no_pillow
+
+
+def run_checks(spec, wt, k=0, judge=None):
     """Run the checks of spec step k: (all passed, the results as text, a score: checks passing minus error lines)."""
     res, ok, score = [], True, 0
     opts = dict(shell=True, cwd=wt, capture_output=True, text=True, env=task_env())
+    judges = []
     for c in step_checks(spec, k):
+        if "judge" in c:  # judges run last, after the outputs check
+            judges.append(c)
+            continue
         t = time.time()
         try:
             r = subprocess.run(c["cmd"], timeout=int(c.get("timeout", 1500)), **opts)
@@ -458,4 +473,14 @@ def run_checks(spec, wt, k=0):
         ok &= not bad
         score += -len(bad) if bad else 1
         res.append("[outputs] FAILED: missing or empty: " + ", ".join(bad) if bad else "[outputs] OK")
+    done = ok  # judges look at finished work only: skipped while a command check or the outputs check fails
+    for c in judges:
+        if not done or judge is None:
+            ok = False
+            res.append(f"[{c['name']}] SKIPPED: " + ("no judge here" if done else "other checks fail"))
+            continue
+        passed, text = judge(c)
+        ok &= passed
+        score += 1 if passed else -1
+        res.append(f"[{c['name']}] {'OK' if passed else 'FAILED'} (judge): {text}")
     return ok, cut("\n\n".join(res) or "(no checks defined)", 12000), score

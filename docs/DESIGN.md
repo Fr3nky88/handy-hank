@@ -18,8 +18,8 @@ files, web, browser, vision); what is task-specific lives in lessons and checks,
 - **domain lessons** (`video`, `3d`, `docs`, `data`, `research`, ...) name the usual tools and how to verify the result;
   picked by `topics:` in the spec (detection from the files is only for code so far);
 - **checks for non-code work**: objective ones first (the file exists and parses, duration and size with `ffprobe`,
-  mesh stats, number of sources), then a look with `view_image`, and for what is subjective a **judge**: a stronger
-  local model, or the foreman once at the end (the same hook as the guard model of the approvals layer);
+  mesh stats, number of sources), then a look with `view_image`, and for what is subjective a **judge check** (a fresh
+  request to the worker's model or another one; "Judge checks" below), with the foreman's own look at the end;
 - **declared outputs**: `outputs:` in the spec lists the files the task must produce (paths relative to the
   project); the first message lists them, `finish` is refused while one is missing or empty (an automatic check run
   with the spec's checks, so on the last step of a staged spec), and the report lists them with their sizes. Not yet:
@@ -41,6 +41,42 @@ files, web, browser, vision); what is task-specific lives in lessons and checks,
   adds one after each correction (`hank lesson`).
 - **Report**: a short markdown report printed at the end (status, model summary, check results, changed files,
   local token usage). It is the only thing the foreman needs to read.
+
+## Judge checks
+
+Objective checks come first: a command decides (tests, a parser, `ffprobe`, a pixel count). Some results only a
+viewer can verify: a chart is readable, a title is centered, a text answers the question. For those a check can be a
+**judge**:
+
+```yaml
+checks:
+  - name: chart-readable
+    judge: "The chart has a title, labelled axes, and one bar per month."
+    files: [chart.png]
+judge_model: strict   # optional: a model of the config; else the config's judge_model; else the run's own model
+```
+
+- **A fresh request**, not a turn of the run: a system prompt and one user message with the criteria and the files
+  (text files as text, cut at 20,000 characters; png, jpg, webp and gif as pictures, encoded as `view_image` does).
+  The worker's conversation, and what it claims about its work, never reach the judge. Temperature 0. The reply ends
+  with `VERDICT: PASS` or `VERDICT: FAIL`; a reply without one is a fail, with its tail as the reason.
+- **Only on finished work**: judges run when the step's command checks and the outputs check pass (a failing judge does not skip the next one); otherwise
+  `SKIPPED: other checks fail` and no request (the baseline at the start of a run makes none either).
+- **Like any check**: a pass counts in `ok` and in the budget score (+1, a fail -1); the judge's reason is in the check
+  result, so a refused `finish` tells the worker what to fix. A missing file, or images for a judge model without
+  `vision: true`, fail at once, with no request.
+- **Measured apart**: a `judge` event per request (check, model, verdict, seconds, tokens), shown by `hank watch`;
+  `hank stats` counts the judge's tokens in `judge_tokens`, not in the run's tokens: the judge may be another model
+  on another server, and the per-request numbers describe the worker's own conversation.
+
+**Known biases of LLM judges** (Zheng et al. 2023, "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena"):
+*self-enhancement* (a model favors answers like its own), *position* (in a pairwise comparison the order of the
+answers sways the verdict), *verbosity* (longer answers look better), and weak grading of math and reasoning. The
+mitigations: an explicit rubric, a fresh context, a different or stronger judge model, reference answers where they
+exist. Our choices: single-answer grading against criteria the foreman writes (no pairs, so no position bias), a fresh
+context, temperature 0, and `judge_model` for a different model. The default judge is the worker's own model: the
+cheapest setup and the one most exposed to self-enhancement, so EVIDENCE ("Judge checks") measures it. A judge is a
+signal, not a proof: the foreman still looks at the result once at the end.
 
 ## Tools given to the local model
 

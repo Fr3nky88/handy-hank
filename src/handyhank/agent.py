@@ -15,7 +15,8 @@ from .models import STALL, context_window, headers, limits, reply_room, resolve
 from .prompts import first_message, system_prompt
 from .stall import stalled, step_key
 from .toolkit import Finished, Pause, schema, tool, tools_of
-from .tools import Toolbox, run_checks
+from .tools import IMAGES, Toolbox, image_url, run_checks
+from .util import cut
 
 EXPLORE = {"read_file", "glob", "grep", "web_fetch", "web_search", "view_image"}  # read-only: count towards the block
 READS = re.compile(r"\s*(cat|head|tail|sed -n|grep|rg|ls|find|wc|tree)\b")  # bash commands that only read
@@ -91,7 +92,7 @@ def llm(m, messages: list, tools: list) -> dict:
     ]
     req = urllib.request.Request(
         m["url"],
-        json.dumps({**body, "messages": outgoing, "tools": tools}).encode(),
+        json.dumps({**body, "messages": outgoing, **({"tools": tools} if tools else {})}).encode(),
         headers(m),
     )
     for wait in [*m["retry_waits"], None]:
@@ -108,6 +109,38 @@ def llm(m, messages: list, tools: list) -> dict:
                     "error",
                 ) from e
             time.sleep(wait)
+
+
+JUDGE = (
+    "You are a judge checking finished work against the criteria in the user message. Look only at the files given; "
+    "judge what you see, not what the files claim about themselves. Give a few short lines of reasons, "
+    "then a last line that is exactly VERDICT: PASS if every criterion is met, else VERDICT: FAIL."
+)
+
+
+VERDICT = re.compile(r"VERDICT\W*(PASS|FAIL)", re.IGNORECASE)  # also **VERDICT: PASS** and the like
+
+
+def judge(check, wt, m):
+    """A fresh request to model m on the check's criteria and files: (passed, reason, usage; None without a request)."""
+    files = check.get("files") or []
+    if missing := [f for f in files if not Path(wt, f).is_file()]:
+        return False, "missing file: " + ", ".join(missing), None
+    images = [f for f in files if f.lower().endswith(IMAGES)]
+    if images and not m["vision"]:
+        why = f"the judge model {m['name']} has no vision (set vision: true in its config): "
+        return False, why + ", ".join(images), None
+    text = "CRITERIA:\n" + check["judge"]
+    for f in [f for f in files if f not in images]:
+        text += f"\n--- {f} ---\n" + cut(Path(wt, f).read_text(errors="replace"), 20000)
+    parts = [{"type": "image_url", "image_url": {"url": image_url([Path(wt, f)])[0]}} for f in images]
+    question = {"role": "user", "content": [{"type": "text", "text": text}, *parts]}
+    reply = llm({**m, "temperature": 0}, [{"role": "system", "content": JUDGE}, question], [])
+    answer, usage = reply["choices"][0]["message"].get("content") or "", reply.get("usage") or {}
+    if not (verdicts := VERDICT.findall(answer)):
+        return False, "no VERDICT line in the reply: " + answer[-500:], usage
+    reason = "\n".join(line for line in answer.strip().splitlines() if not VERDICT.search(line))
+    return verdicts[-1].upper() == "PASS", cut(reason, 1000), usage
 
 
 def compact(messages: list, limit: int = 150_000, target: float = 0.6) -> None:
@@ -188,9 +221,20 @@ class Agent:
         raise Finished(summary, result)
 
     # --- loop
+    def judge(self, check) -> tuple:
+        """Judge a check with the spec's judge_model, else the config's, else the run's model; an event per request."""
+        name = self.spec.get("judge_model") or CFG.get("judge_model")
+        m, t = resolve(CFG, name) if name else self.model, time.time()
+        passed, reason, usage = judge(check, self.wt, m)
+        if usage is not None:  # a request was made; its tokens stay apart from the run's own
+            verdict, secs = "PASS" if passed else "FAIL", round(time.time() - t, 1)
+            tokens = {k: usage.get(k, 0) for k in ("prompt_tokens", "completion_tokens")}
+            self.run.event("judge", name=check["name"], model=m["name"], verdict=verdict, secs=secs, **tokens)
+        return passed, reason
+
     def checks(self) -> tuple:
         """Run the checks of the current spec step."""
-        return run_checks(self.spec, self.wt, len(self.st["steps_done"]))
+        return run_checks(self.spec, self.wt, len(self.st["steps_done"]), self.judge)
 
     def next_step(self, summary: str) -> bool:
         """A step of a staged spec is done: restart the conversation at the next step (False on the last step)."""

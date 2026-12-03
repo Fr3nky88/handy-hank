@@ -125,6 +125,8 @@ def event_line(e):
         return f"{t} STEP {e['step']} of {e['of']} done: {e['summary']}"
     if e["kind"] == "note":
         return f"{t} NOTE {e['text']}"
+    if e["kind"] == "judge":
+        return f"{t} JUDGE [{e['name']}] {e['verdict']} ({e['model']}, {e['secs']}s)"
     return f"{t} end {e['status']}" + (f" ({e['reason']})" if e.get("reason") else "")
 
 
@@ -149,7 +151,7 @@ def cmd_status(a):
 def cmd_watch(a):
     """Print the events so far, then follow; stop at an end event once the run is no longer running."""
     run, seen = existing_run(a.id), 0
-    shown = {"anomaly", "note", "budget", "step_done", "end"} | ({"step"} if a.steps else set())
+    shown = {"anomaly", "note", "budget", "step_done", "judge", "end"} | ({"step"} if a.steps else set())
     while True:
         events = read_events(run.dir)
         for e in events[seen:]:
