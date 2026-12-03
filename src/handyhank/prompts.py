@@ -74,6 +74,7 @@ def first_message(spec, wt, done=()):
         msg += bullets("Done", done) + f"\n\nSTEP {k + 1} of {len(steps)} (call finish when it is done):\n"
         msg += steps[k]["goal"].strip() + bullets("Next", later)
     msg += bullets("ACCEPTANCE CRITERIA", spec.get("acceptance"))
+    msg += bullets("EXPECTED OUTPUTS (finish checks that each one exists and is not empty)", spec.get("outputs"))
     if checks := step_checks(spec, k):
         msg += "\n\nAUTOMATED CHECKS (run_checks, re-run at finish): " + "; ".join(
             f"{c['name']}: {c['cmd']}" for c in checks

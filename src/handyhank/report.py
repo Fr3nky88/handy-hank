@@ -4,6 +4,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from .tools import output_sizes
+
 
 def report(run, st):
     wt = st["wt"]
@@ -32,6 +34,9 @@ def report(run, st):
         lines += ["", "## Model summary", st["summary"].strip()]
     if st.get("checks"):
         lines += ["", "## Checks", st["checks"]]
+    if outputs := output_sizes(st["spec"], wt):
+        lines += ["", "## Outputs"]
+        lines += [f"- {p} (missing)" if n is None else f"- {p} ({n} bytes)" for p, n in outputs.items()]
     lines += ["", "## Changed files", stat.strip() or "(no tracked changes)"]
     if untracked.strip():
         lines.append("new files: " + ", ".join(untracked.split()[:30]))

@@ -405,6 +405,12 @@ def step_checks(spec, k):
     return [*own, *spec.get("checks", [])] if k == len(steps) - 1 else own
 
 
+def output_sizes(spec, wt):
+    """The spec's outputs (paths relative to the project) and their sizes in bytes; None for a missing file."""
+    paths = {p: Path(wt, p) for p in spec.get("outputs", [])}
+    return {p: f.stat().st_size if f.is_file() else None for p, f in paths.items()}
+
+
 def run_checks(spec, wt, k=0):
     """Run the checks of spec step k: (all passed, the results as text, a score: checks passing minus error lines)."""
     res, ok, score = [], True, 0
@@ -426,4 +432,9 @@ def run_checks(spec, wt, k=0):
             metric = re.search(c["metric"], out) if c.get("metric") else None  # a number where lower is better
             score -= float(metric.group(1)) if metric else len(errs)
             res.append(f"[{c['name']}] FAILED rc={rc}\n" + "\n".join(errs[:60]) + "\n--- last lines:\n" + tail(out, 25))
+    if spec.get("outputs") and k == len(spec.get("steps") or [{}]) - 1:  # the task's outputs, with its checks
+        bad = [p for p, n in output_sizes(spec, wt).items() if not n]
+        ok &= not bad
+        score += -len(bad) if bad else 1
+        res.append("[outputs] FAILED: missing or empty: " + ", ".join(bad) if bad else "[outputs] OK")
     return ok, cut("\n\n".join(res) or "(no checks defined)", 12000), score
