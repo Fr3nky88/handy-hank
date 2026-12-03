@@ -5,7 +5,13 @@ import json
 import os
 import urllib.request
 
-STALL = {"stall_repeat": 4, "stall_error": 3, "stall_monologue": 3, "stall_pingpong": 6}  # OpenHands' defaults
+STALL = {
+    "stall_repeat": 4,
+    "stall_error": 3,
+    "stall_monologue": 3,
+    "stall_pingpong": 6,
+    "stall_cuts": 2,
+}  # OpenHands' defaults
 
 PROFILES = {
     "small": {"max_steps": 50, "max_explore": 12, "plan_every": 8, "max_segments": 4, **STALL},

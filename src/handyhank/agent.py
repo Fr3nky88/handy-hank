@@ -13,7 +13,7 @@ from typing import Annotated
 from .config import CFG
 from .models import STALL, context_window, headers, limits, reply_room, resolve
 from .prompts import first_message, system_prompt
-from .stall import stalled, step_key
+from .stall import diagnose, stalled, step_key
 from .toolkit import Finished, Pause, pick, schema, tool, tools_of
 from .tools import IMAGES, Toolbox, image_url, run_checks, work_state
 from .util import cut
@@ -50,7 +50,7 @@ def new_state(spec: dict, wt: str, run) -> dict:
     """Fresh run state: the task, counters and the first two messages."""
     st = {
         "spec": spec, "wt": wt, "status": "running", "started": time.time(), "base_commit": head_commit(wt),
-        "step": 0, "segment": 1, "score": 0, "no_tool": 0, "since_progress": 0, "ring": [],
+        "step": 0, "segment": 1, "score": 0, "no_tool": 0, "cuts": 0, "since_progress": 0, "ring": [],
         "steps_done": [], "tokens": {"prompt": 0, "completion": 0, "requests": 0},
         "messages": [
             {"role": "system", "content": system_prompt(spec, wt, run.tmp)},
@@ -73,7 +73,7 @@ def answer_pause(st: dict, answer: str) -> None:
     else:
         st["messages"].append({"role": "user", "content": head + answer})
     st.pop("question", None)
-    st.update(status="running", since_progress=0, ring=[])
+    st.update(status="running", since_progress=0, ring=[], cuts=0)  # a resume starts the cut counter again
 
 
 def answer_open_calls(messages: list, text: str) -> None:
@@ -89,8 +89,12 @@ def size(messages: list) -> int:
     return sum(len(m["content"]) if isinstance(m["content"], str) else 3000 for m in messages)
 
 
-def llm(m, messages: list, tools: list) -> dict:
-    body = {"model": m["model"], "temperature": m["temperature"], "max_tokens": reply_room(m)}
+def llm(m, messages: list, tools: list, room=None) -> dict:
+    body = {
+        "model": m["model"],
+        "temperature": m["temperature"],
+        "max_tokens": room if room is not None else reply_room(m),
+    }
     body.update(m["extra_body"])
     last_user = max((i for i, msg in enumerate(messages) if msg["role"] == "user"), default=-1)
     keep = m["send_reasoning"]  # reasoning of the current tool chain only, and only for models that use it
@@ -317,7 +321,8 @@ class Agent:
         budget = context_window(m["url"], m["model"], m["context_tokens"]) - reply_room(m)  # compact near 90% of it
         compact(msgs, int(budget * 0.9 / st.get("tokens_per_char", TOKENS_PER_CHAR)))
         chars, t0 = size(msgs), time.time()
-        reply = llm(self.model, msgs, self.schemas)
+        room = reply_room(m) if st["cuts"] == 0 else min(max(reply_room(m) // 4, 1024), reply_room(m))
+        reply = llm(self.model, msgs, self.schemas, room=room)
         usage = reply.get("usage") or {}
         if usage.get("prompt_tokens"):
             st["tokens_per_char"] = usage["prompt_tokens"] / max(chars, 1)
@@ -338,6 +343,12 @@ class Agent:
         if secs > 180:
             self.run.event("anomaly", what="slow", detail=f"{secs} s")
         cut = choice.get("finish_reason") == "length" and not calls
+        if calls:
+            st["cuts"] = 0  # a tool call means the model is acting again
+        elif cut:
+            st["cuts"] += 1
+        else:
+            st["cuts"] = 0
         reasoning = message.get("reasoning_content") or ""
         content = message.get("content") or ""
         if cut and reasoning:  # a cut reply keeps its draft, so the next turn continues from it
@@ -404,6 +415,16 @@ class Agent:
         msgs.extend(self.images)
         self.images.clear()
 
+    def pause(self, kind: str, question: str) -> None:
+        """Pause for the foreman; diagnose first for model/stall/budget kinds."""
+        if kind in ("model", "stall", "budget"):
+            cause, text = diagnose(self.st, kind)
+            question += "\n" + text
+            self.st["cause"] = cause
+        else:
+            self.st.pop("cause", None)
+        self.st.update(status="needs_input", question=question, question_kind=kind)
+
     def check_stall(self) -> None:
         """Name a loop in the last steps since the last foreman message; if it goes on after the warning, pause."""
         st = self.st
@@ -421,7 +442,7 @@ class Agent:
             return
         last = "\n".join(s[0][:200] for s in st["ring"][-4:])
         question = f"Hank is stuck: it {d}, also after a warning. Last actions:\n{last}"
-        st.update(status="needs_input", question=question, question_kind="stall")
+        self.pause("stall", question)
 
     def end_segment(self) -> None:
         """Out of steps: one more segment if the checks improved (up to the cap), else a pause for the foreman."""
@@ -440,18 +461,22 @@ class Agent:
             f"Out of steps: segment {st['segment']} used its {self.max_steps} steps and {why}. "
             f'`hank resume <id> "..."` grants one more segment. Last checks:\n{checks}'
         )
-        st.update(status="needs_input", question=question, question_kind="budget")
+        self.pause("budget", question)
 
     def loop(self) -> None:
         st = self.st
         try:
             while st["status"] == "running":
-                if st["no_tool"] >= MAX_NO_TOOL:
-                    st.update(  # a pause, not a failure: the foreman can redirect it and resume
-                        status="needs_input",
-                        question=f"{MAX_NO_TOOL} replies without a tool call: the model is not acting.",
-                        question_kind="stall",
+                if st["cuts"] >= self.stall["stall_cuts"]:  # the model reasons instead of acting
+                    n = st["cuts"]
+                    self.pause(
+                        "model",
+                        f"{n} replies in a row were cut at the reply limit "
+                        "without a tool call: the model reasons instead of acting.",
                     )
+                    break
+                if st["no_tool"] >= MAX_NO_TOOL:  # a pause, not a failure: the foreman can redirect it and resume
+                    self.pause("stall", f"{MAX_NO_TOOL} replies without a tool call: the model is not acting.")
                     break
                 if st["step"] >= st["segment"] * self.max_steps:
                     self.end_segment()
