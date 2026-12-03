@@ -23,6 +23,8 @@ MARKERS = {
     "package.json": "node",
     "pyproject.toml": "python",
     "requirements.txt": "python",
+    "go.mod": "go",
+    "Cargo.toml": "rust",
 }
 
 
@@ -40,11 +42,9 @@ def lessons(topics):
 
 
 def detect_topics(wt):
-    t = []
-    for marker, name in MARKERS.items():
-        if os.path.exists(os.path.join(wt, marker)) and name not in t:
-            t.append(name)
-    return t
+    """Topics from the project's marker files; a code project also gets the software lesson."""
+    found = [name for marker, name in MARKERS.items() if os.path.exists(os.path.join(wt, marker))]
+    return ["software", *dict.fromkeys(found)] if found else []
 
 
 def system_prompt(spec, wt, rt):
