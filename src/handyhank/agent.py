@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated
 
 from .config import CFG
-from .models import STALL, context_window, headers, limits, reply_room, resolve
+from .models import ASSUMED, STALL, context_window, headers, limits, reply_room, resolve
 from .prompts import first_message, system_prompt
 from .stall import diagnose, stalled, step_key
 from .toolkit import Finished, Pause, pick, schema, tool, tools_of
@@ -314,16 +314,22 @@ class Agent:
             self.st["ring"] = []  # stall detection looks at the steps since the last foreman message
         return False
 
-    def turn(self) -> None:
-        """One model request and the tool calls it asks for."""
-        if self.read_inbox():
-            return
+    def compact_for_request(self) -> None:
+        """Compact near 90% of the context window before a request."""
         st, msgs = self.st, self.st["messages"]
         m = self.model
         budget = context_window(m["url"], m["model"], m["context_tokens"]) - reply_room(m)  # compact near 90% of it
         compact(msgs, int(budget * 0.9 / st.get("tokens_per_char", TOKENS_PER_CHAR)))
+
+    def request_reply(self, msgs):
+        """Make the model request; bookkeep usage and emit reply/slow events. Returns (choice, t0)."""
+        st = self.st
         chars, t0 = size(msgs), time.time()
-        room = reply_room(m) if st["cuts"] == 0 else min(max(reply_room(m) // 4, 1024), reply_room(m))
+        room = (
+            reply_room(self.model)
+            if st["cuts"] == 0
+            else min(max(reply_room(self.model) // 4, 1024), reply_room(self.model))
+        )
         reply = llm(self.model, msgs, self.schemas, room=room)
         usage = reply.get("usage") or {}
         if usage.get("prompt_tokens"):
@@ -344,6 +350,12 @@ class Agent:
         )
         if secs > 180:
             self.run.event("anomaly", what="slow", detail=f"{secs} s")
+        return choice, t0
+
+    def handle_reply(self, msgs, choice, calls) -> bool:
+        """Cut/no-tool bookkeeping and the assistant message; True when the turn must end here."""
+        st = self.st
+        message = choice["message"]
         cut = choice.get("finish_reason") == "length" and not calls
         if calls:
             st["cuts"] = 0  # a tool call means the model is acting again
@@ -369,7 +381,12 @@ class Agent:
             self.run.log(f"[no tool {st['no_tool']}] {(message.get('content') or '')[:200]!r}")
             msgs.append({"role": "user", "content": CUT if cut else NO_TOOL})
             self.run.event("anomaly", what="cut" if cut else "no_tool")
-            return
+            return True
+        return False
+
+    def run_calls(self, msgs, calls, t0) -> bool:
+        """Run each tool call; False when the turn must end (status not running)."""
+        st = self.st
         for i, call in enumerate(calls):
             st["step"] += 1
             name = call["function"]["name"]
@@ -406,7 +423,7 @@ class Agent:
             if restart:
                 break  # the next step has a new conversation: the rest of this turn belongs to the old one
             if st["status"] != "running":
-                return
+                return False
             st["ring"].append(step_key(name, args, head))
             if head.startswith(("ERROR", "HARNESS: BLOCKED")):
                 self.run.event("anomaly", what="error", detail=head)
@@ -414,8 +431,26 @@ class Agent:
             msgs.append(
                 {"role": "tool", "tool_call_id": call.get("id", ""), "content": result + self.note(name, args, changed)}
             )
+        return True
+
+    def append_images(self, msgs) -> None:
+        """Append pending images to the conversation and clear them."""
         msgs.extend(self.images)
         self.images.clear()
+
+    def turn(self) -> None:
+        """One model request and the tool calls it asks for."""
+        if self.read_inbox():
+            return
+        msgs = self.st["messages"]
+        self.compact_for_request()
+        choice, t0 = self.request_reply(msgs)
+        calls = choice["message"].get("tool_calls") or []
+        if self.handle_reply(msgs, choice, calls):
+            return
+        if not self.run_calls(msgs, calls, t0):
+            return
+        self.append_images(msgs)
 
     def pause(self, kind: str, question: str) -> None:
         """Pause for the foreman; diagnose first for model/stall/budget kinds."""
@@ -485,6 +520,10 @@ class Agent:
                     self.run.save(st)  # a budget extension (or pause) is visible at once
                     continue
                 self.turn()
+                if self.model["url"] in ASSUMED and not st.get("context_warned"):
+                    detail = "unknown size; assuming 32768 tokens — set context_tokens in the model config"
+                    self.run.event("anomaly", what="context", detail=detail)
+                    st["context_warned"] = True
                 self.check_stall()
                 self.run.save(st)
         except Pause as p:  # from llm: the model server still fails after the retries

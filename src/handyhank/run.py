@@ -37,8 +37,4 @@ class Run:
     def load(self):
         with open(self.state_path) as f:
             st = json.load(f)
-        st.setdefault("segment", 1)  # runs saved before the dynamic budget
-        st.setdefault("score", 0)
-        st.setdefault("steps_done", [])  # runs saved before staged specs
-        st.setdefault("cuts", 0)  # runs saved before the cut counter
         return st

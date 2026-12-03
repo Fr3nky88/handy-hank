@@ -59,6 +59,9 @@ def limits(m, spec):
     return {k: spec.get(k, v) for k, v in PROFILES[m["profile"]].items()}
 
 
+ASSUMED = set()  # urls whose context size had to be assumed
+
+
 @functools.cache
 def context_window(url, model, configured=None):
     """Tokens the model is loaded with: configured, else LM Studio, else llama.cpp /props, else 32k."""
@@ -75,6 +78,7 @@ def context_window(url, model, configured=None):
             return int(json.load(r)["default_generation_settings"]["n_ctx"])
     except Exception:
         pass
+    ASSUMED.add(url)
     return 32_768
 
 
