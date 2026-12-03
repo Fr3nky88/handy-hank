@@ -44,6 +44,7 @@ How the numbers are measured:
 | 10 | any task: generic system prompt, `software` lesson for code projects, `outputs:` listed in the first message, checked at `finish` and shown in the report (2 stages; the five domain lessons written by the foreman) | 37 | 8 | 0.41M / 10k | 76 tests green; both stages closed with `finish` | none: both diffs equal to the foreman's reference |
 | 11 | polish from task 10's field notes: a plain folder's files in the first message and its changed files in the report, `LC_NUMERIC=C` for the task's commands, `view_image` with `more_paths` side by side (2 stages) | 52 | 13 | 0.71M / 18k | 81 tests green; both stages closed with `finish` | none in Hank's code (both diffs equal to the reference); after the field tests, a `view_image` docstring and a video-lesson line naming `more_paths` |
 | 12 | evidence pipeline, first half: `hank stats` (one row per run from `state.json` and `events.jsonl`) and `hank cost` (the foreman's tokens from its Claude Code session logs, each API call once) (2 stages) | 44 | 12 | 0.78M / 16k | 85 tests green; both stages closed with `finish` | none: both diffs equal to the foreman's reference |
+| 13 | the benchmark's local half: `bench/run.py` from 3 acceptance tests and a behavior checklist, **no code in the spec** (1 stage; the step-event fix and the six bench tasks written by the foreman) | 12 | 7 | 0.20M / 10k | 89 tests green at the first `run_checks`; closed with `finish` | cosmetic: a one-line skip message, a simpler run-id match, a file-safe model id, help texts, flushed progress lines |
 
 ## Per-run data (how the worker model behaves)
 
@@ -91,6 +92,7 @@ stage 2: 16 s per step against 8.8 s per request).
 | field test 11c: the same, the video lesson names `more_paths` | 12 (finished) | 10 | 0 | 7.2k | 226 | 6 s | 0 | bash 7, update_plan 2, view_image 1, run_checks 1, finish 1 |
 | 12 stage A of 2 (`hank stats`) | 19 (finished) | 16 | 0 | 16.0k | 411 | 9.1 s | 0 | bash 8, edit_file 6, update_plan 2, write_file 1, run_checks 1, finish 1 |
 | 12 stage B of 2 (`hank cost`; runner with stage A) | 25 (finished) | 25 | 0 | 20.9k | 387 | 11.2 s | 0 | bash 15, edit_file 6, update_plan 2, run_checks 1, finish 1 |
+| 13 (`bench/run.py`, a new 82-line file from a behavior checklist) | 12 (finished) | 12 | 0 | 16.8k | 865 | 6.7 s | 1 | bash 6, update_plan 3, write_file 1, run_checks 1, finish 1 |
 
 Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
 model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
@@ -149,6 +151,13 @@ differ by definition (above). The field test 9d (2-step spec) shows `finish 1` a
 a stage writes a `step_done` event, not a step event, so the table is right and `hank stats` undercounts staged specs
 (roadmap field note). The foreman of task 12 (a subagent with a fresh context; its own log read with `hank cost`
 before these docs were written): 63 API calls, 0.31M tokens written to the cache, 7.2M read from it, 57k output.
+Task 13 fixed that undercount (the `finish` that closes a stage now writes its step event too) and gave, for the first
+time since task 9, a behavior checklist instead of the code: the functions, their arguments and what they do. Step 2
+(200 s, reading two more files) drafted `bench/run.py` in reasoning, step 4 wrote it with one `write_file`, and every
+check was green at the first `run_checks`; the review changed details only. The foreman of task 13 (a subagent with a
+fresh context; its own log read with `hank cost` before these docs): 106 API calls, 0.27M tokens written to the cache,
+22.1M read from it, 134k output. Most of it went to designing and verifying the six benchmark tasks and to waiting on
+the runs: each wait is a call that reads the whole context again.
 
 ## Non-code tasks (field tests)
 
@@ -195,6 +204,70 @@ video lesson ("to compare frames, pass them in one call: view_image with path an
 both frames and finished in 12 steps and 1.5 minutes. One run each, so a strong hint, not a result: this model
 follows a lesson's recipe, not a tool's description.
 
+## Benchmark (local half)
+
+Six standard tasks in `bench/`, run by **Hank alone**: no foreman notes and no answers (a question or a pause would
+count as a failure), each run in a fresh work dir (a git repo made by the task's `setup.sh`). Date: 2026-12-03. Model:
+inkling-2-mini as in "Setup" above (IQ3_S, LM Studio, Vulkan, 64k context, temperature 0.2, profile small,
+`send_reasoning` on), on the machine above. Hank: the stable runner at commit `8744779`. Tools: the system Python 3.14.4
+(Pillow, no other third-party package), ruff 0.17.6, ffmpeg 8.0.1. Commands, run from the repository (the first one
+once, the second for runs 2 and 3):
+
+```
+env -u PYTHONPATH PATH=<a folder with ruff, not under /tmp>:$PATH python3 bench/run.py --hank <path to hank>
+env -u PYTHONPATH PATH=<a folder with ruff, not under /tmp>:$PATH python3 bench/run.py --hank <path to hank> --repeat 2
+```
+
+ffmpeg and ffprobe must be on PATH too; a task whose tool is missing is skipped with a message (its `setup.sh` exits
+with 77). One JSON line per run goes to `bench/results/<model>-<YYYYMMDD>.jsonl`: the run's `hank stats` row, pass or
+fail, and the check's FAIL lines.
+
+| task | what the model gets | what `check.sh` verifies, from the original files in the task folder |
+|---|---|---|
+| bugfix | an invoicing package; a failing test of an invoice total with a refund | the tests pass and are unchanged; six amounts the tests do not try (`"-0.5"`, `" 8.1 "`, ...) |
+| feature | a word-count CLI; add `--stopwords FILE` with a test of it | the exact output on a text and stopword file of its own (case, spaces, a comment, a blank line); the output without the option unchanged; the original tests pass on the new code; the new tests fail on the old code |
+| lint | a package with 29 ruff findings (15 fixable by `--fix`) and two unformatted files | `ruff check --ignore-noqa` and `ruff format --check` with the original settings; the tests pass and are unchanged; two fixes the tests do not see (the mutable default, a file that is not valid JSON) |
+| api-change | an app written for geokit 1.x, with geokit 2.0 and its CHANGELOG in the repo (a renamed function with a new signature, `ValueError` instead of `None`) | the tests pass and are unchanged; geokit unchanged; five cases the tests do not try (stops out of range, places that do not parse) |
+| data | a CSV of 61 orders (cancelled orders, returns, product names with commas); a Markdown table per month with a total and the best month, and a bar chart | each month, the total and the best month, computed from the original CSV and never printed; a PNG of at least 800x500 that is not blank; the CSV unchanged |
+| video | a 3 s 1280x720 title card on #1B2A4A with fades | `ffprobe` (codec, size, frame rate, pixel format, duration, no audio); raw frames: black first and last frame, half faded at 0.25 s and 2.75 s, the background within 10 levels of #1B2A4A, white text centered |
+
+Before the runs, each check failed on the untouched setup and passed on a reference solution of the foreman's (not
+kept), and these wrong answers failed: the sign taken from `int(whole)` (`"-0.5"`), the stopword file split into
+words, a rename without the `ValueError` change, a compatibility shim added to geokit, cancelled orders counted, a
+blank chart, a video without fades, the text in a corner, a background 20 levels off.
+
+| task | passed | steps (runs 1, 2, 3) | minutes | tokens per request (prompt / generated) | median model s per request | tools per run (mean) | notes |
+|---|---|---|---|---|---|---|---|
+| bugfix | 3 of 3 | 11, 7, 12 | 1.8, 0.9, 1.6 | 5.6k / 295 | 4.2-5.3 | bash 5.0, update_plan 2.3, finish 1, read_file 1.0 | the sign from the text and the cents padded (2 runs), `Decimal` (1 run) |
+| feature | 3 of 3 | 15, 11, 10 | 2.6, 1.5, 1.3 | 6.6k / 290 | 4.5-5.5 | bash 7.0, update_plan 2.0, run_checks 1, finish 1, edit_file 0.7 | a small `load_stopwords` and a test in the existing file; one `edit_file` without `path` (run 1, one step) |
+| lint | 3 of 3 | 13, 16, 17 | 5.6, 3.7, 3.7 | 11.5k / 462 | 5.5-6.4 | bash 8.7, write_file 2.7, update_plan 2.0, run_checks 1, finish 1 | both files rewritten with `write_file`, then `ruff format`; run 1 lost 2.5 minutes to a setup fault of the foreman's (below) |
+| api-change | 3 of 3 | 7, 7, 12 | 1.1, 1.4, 1.6 | 5.6k / 308 | 5.8-6.6 | bash 4.3, update_plan 1.3, write_file 1.0, run_checks 1, finish 1 | read the CHANGELOG at the start every time |
+| data | 3 of 3 | 17, 14, 16 | 3.0, 2.3, 2.4 | 8.3k / 265 | 5.0-7.0 | bash 10.0, update_plan 2.0, view_image 1.3, write_file 1.0, finish 1 | matplotlib in a venv under `/tmp`, a script kept next to the outputs, the chart looked at; the chart is right and readable |
+| video | 3 of 3 | 26, 17, 17 | 3.7, 2.8, 3.9 | 9.9k / 309 | 7.0-9.0 | bash 10.0, view_image 6.3, update_plan 2.0, finish 1 | made at step 4, 4 and 6, right each time; run 1 then looked at the same frames 11 times (below) |
+
+All 18 runs passed, each at its first `finish` (no finish refused), with no stall, no request over 180 s, no reply
+without a tool, no budget extension and no foreman note: 245 steps and 237 requests in 44.9 minutes (2.5 minutes per run
+on average), 2.0M tokens read and 76k generated. No run touched another run's folder (checked in the logs); 9 of the
+18 opened or ran the task's `check.sh`, which is allowed.
+
+What went wrong, though no check failed:
+
+- **A setup fault of the foreman's** (lint, run 1): ruff was put on PATH from a folder under `/tmp`, which in the
+  sandbox is the run's own tmp, so `which ruff` failed inside it; the model found another ruff with `find /` (one step
+  of 2.5 minutes) and used it (the same version). Runs 2 and 3 had ruff in a folder outside `/tmp` and found it at once.
+- **Frames looked at again and again** (video, run 1): the video was right at step 4; after a first look at step 7
+  came ten more `view_image` calls in two streaks of five, just under the stall detector's ping-pong rule (six), then a
+  pixel measurement with python: about 10 steps for nothing. Runs 2 and 3 looked 4 times each.
+- **The first `edit_file` without `path`** (feature, run 1): fixed by the error message in one step, as before.
+
+Limits, honestly: the tasks are small (7-26 steps) and this model passed all of them, so this benchmark does not find
+its limit yet and cannot tell apart two models that both pass everything; harder tasks (several files, a cause two
+modules away from the failing test, a refactor, 3D, a web page, research) are the next step. The foreman wrote the
+tasks, the checks and the lessons; the specs state the problem, not the solution. Three runs per task are a first
+look at variance, not a distribution: steps varied by up to 1.7 times between runs of the same task (feature 10-15,
+api-change 7-12, video 17-26). The paid half (foreman alone against foreman + Hank) is not measured: no `claude`
+command was run.
+
 ## Saving on the paid foreman, per task
 
 | # | task | foreman alone: cost, output tokens, minutes | foreman + Hank: cost, output tokens, minutes | Hank (local) | saving |
@@ -214,6 +287,9 @@ acceptance tests of this kind and are not replayed.
   green, foreman review found nothing to fix.
 - **Small non-code tasks with a domain lesson and objective checks** (task 10 field tests): a data summary with a
   chart and a title video, each right at the first `run_checks`.
+- **Standard small tasks, alone** (task 13 benchmark): 18 of 18 runs passed (a bug fix, a CLI flag with its test, a
+  ruff cleanup, an API change from a CHANGELOG, a CSV summary with a chart, a title video), each at its first
+  `finish`, 2.5 minutes per run on average, with checks that hidden cases make strict.
 - **Keeps the rules of the spec**: tests untouched (checked by checksums), no personal data, no commits, official
   tools when told (`ruff format`).
 
