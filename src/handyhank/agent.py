@@ -173,7 +173,8 @@ class Agent:
         path: Annotated[str, "path of a png/jpg, e.g. a screenshot taken with browser"],
         more_paths: Annotated[list[str] | None, "other images to compare with it, shown side by side"] = None,
     ) -> str:
-        """Look at an image, or compare several side by side in one picture. It arrives in the next message."""
+        """Look at an image; it arrives in the next message. Only the latest image stays in the conversation: to
+        compare images, pass them in one call (more_paths) and they are shown side by side in one picture."""
         more = [more_paths] if isinstance(more_paths, str) else more_paths or []
         self.images.append(self.box.image_message([path, *more]))
         return "OK: image attached in the next message"
