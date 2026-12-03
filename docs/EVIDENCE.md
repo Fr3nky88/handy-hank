@@ -1,0 +1,97 @@
+# Evidence: what Hank does, how well, and what it saves
+
+The source for every claim about Hank's value in the README. Numbers are measured, never estimated; where a number
+does not exist yet, this file says so. Updated after every Hank run.
+
+## Setup
+
+| role | what |
+|---|---|
+| Foreman (designs, writes specs and acceptance tests, reviews) | Claude Opus 5.5 (`claude-opus-5-5`) in Claude Code (CLI) |
+| Worker (writes the code) | Inkling 2 Mini, AtomicChat "AD" build (`inkling-2-mini`): MoE 128×1.8B, GGUF IQ3_S (~3 bits per weight, 13.7 GB), vision projector on |
+| Model server | LM Studio, Vulkan backend, context loaded at 65,536 tokens (the model's max is 1M), temperature 0.2 |
+| Machine | AMD Radeon RX 6800-class GPU (Navi 21, 16 GB VRAM), AMD Ryzen 7 5800X, 64 GB RAM, Linux |
+| Hank | built by Hank itself: each task runs with the Hank of the previous task (tasks 1-4 with the prototype or the working copy, from task 6 with a stable runner on the last good commit) |
+
+How the numbers are measured:
+
+- **Local tokens** come from the model server's `usage` in each reply. "Read" is the sum of the prompt tokens of every
+  request, so the same history is counted again at each step; most of it is served from the server's prompt cache.
+- **Foreman cost per task** is measured in a clean, dedicated foreman session (`claude -p --output-format json`, the
+  same model, a throwaway worktree at the task's starting commit), never inside a working conversation, whose context
+  would inflate every call. Two runs per task, same description, same acceptance tests, same checks:
+  **foreman alone** (it writes the code itself) and **foreman + Hank** (it writes the spec, runs `hank run`, reviews).
+  Saving = 1 − cost with Hank / cost alone, on API cost and on output tokens.
+- **Foreman fixes** = changes the foreman made to Hank's code after review.
+
+## Results per task (Hank building Hank)
+
+| # | task | steps | min | local tokens read / generated | outcome | foreman fixes |
+|---|---|---|---|---|---|---|
+| 1 | package structure | 60 | 60 | 2.22M / 113k | package created; lint, size and data checks failed | (previous session, not recorded) |
+| 2 | code-quality pass | 50 | 36 | 1.69M / 61k | worse (more lines, 98 lint errors); reverted, foreman redesigned the core | reverted |
+| 3 | port 17 tools and the CLI to the new core | 60 | 49 | 2.52M / 87k | tests green; lint and size left open | none recorded |
+| 4a | cleanup: lint, prompt to a file | 60 | 18 | 2.53M / 40k | lint errors 36 → 14; step limit reached | none |
+| 4b | cleanup, part 2 | 50 | 16 | 1.42M / 32k | ruff check and format clean, tests green | 1 docstring (restored two selector examples) |
+| 5 | model profiles (new module from 8 acceptance tests) | 60 | 67 | 2.13M / 136k | all 15 tests green, lint clean; size guard 1138 > 1130 accepted | none |
+| 6 | foreman messages, events, `watch`, `status` (2 stopped attempts, then 4 stages) | 156 | 121 | 2.82M / 231k | all 20 tests green, lint clean; stages 2 and 3 closed with `finish` | rewrote `status`/`watch` (112 → 66 lines) and the event code; two setup faults of the foreman's fixed |
+
+## Per-run data (how the worker model behaves)
+
+Collected from every run (today from `state.json` and `log.txt`; from task 6 on, from `events.jsonl`). All with
+inkling-2-mini; other models will be added as they are tried.
+
+| run | steps | requests | replies without a tool | prompt tokens per request | generated per request | median model time per step | steps over 180 s | tools used |
+|---|---|---|---|---|---|---|---|---|
+| 4a | 60 | 60 | 0 | 42.2k | 671 | 8 s | 1 | bash 59, edit_file 1 |
+| 4b | 50 | 50 | 0 | 28.4k | 633 | 11 s | 0 | bash 34, edit_file 16 |
+| 5 | 60 | 63 | 3 | 33.8k | 2,158 | 18 s | 3 | bash 60 |
+| 6, whole task, 4 context files | 4 (stopped) | 4 | 0 | 15.4k | 4,384 | 108 s | 1 | bash 4 |
+| 6b, whole task, no context files | 11 (stopped) | 9 | 0 | 14.9k | 4,304 | 12 s | 3 | read_file 5, bash 6 |
+| 6 stage 1 of 4 (staged spec) | 30 | 30 | 0 | 18.1k | 910 | 19 s | 0 | bash 29, run_checks 1 |
+| 6 stage 2 of 4 | 21 (finished) | 21 | 0 | 12.6k | 343 | 9 s | 0 | bash 18, run_checks 2, finish 1 |
+| 6 stage 3 of 4, first try | 30 | 30 | 0 | 19.4k | 1,216 | 11 s | 2 | bash 29, update_plan 1 |
+| 6 stage 3 of 4, retry (test visible, plan first) | 30 (finished) | 30 | 0 | 19.9k | 909 | 9 s | 0 | bash 25, update_plan 2, grep 1, run_checks 1, finish 1 |
+| 6 stage 4 of 4, **no sandbox** | 30 | 28 | 1 | 22.8k | 2,754 | 14 s | 3 | bash 13, read_file 10, edit_file 5, update_plan 2 |
+
+Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
+model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
+and stalls. It prefers `bash` for everything, edits included, even when the spec asks for `edit_file` (5: 60 of 60).
+Task 6 compared three ways to give the same work: the whole task at once made the model plan for minutes on every turn
+(~4.3k generated tokens per request, steps of 215-427 s) whether or not the files were in the first message; the same
+work split into four stages brought it down to ~900 tokens per request with no slow step. Stage 1 was finished in ~19
+steps; the other 11 went to a fault of the foreman's setup (`PYTHONPATH` leaking into the task), which Hank diagnosed.
+
+## Saving on the paid foreman, per task
+
+| # | task | foreman alone: cost, output tokens, minutes | foreman + Hank: cost, output tokens, minutes | Hank (local) | saving |
+|---|---|---|---|---|---|
+| 5 | model profiles | not measured yet | not measured yet | 2.13M read / 136k generated, 67 min | |
+| 6 | foreman messages, events, watch | not measured yet | not measured yet | 2.82M read / 231k generated, 121 min | |
+
+Tasks 5 and 6 can be replayed as they are: fixed starting commit, acceptance tests in the repo. Tasks 1-4 had no
+acceptance tests of this kind and are not replayed.
+
+## What Hank does well
+
+- **Mechanical work from a precise checklist**: lint fixes, renames, constants, moving text to files, shrinking code
+  where the spec names the place and the shape of the change (4b: the whole list, ruff clean).
+- **A small module from acceptance tests**: task 5 wrote `models.py` (resolution of named models, profiles, context
+  detection from LM Studio and llama.cpp, API keys from the environment) and wired it into the agent loop; all tests
+  green, foreman review found nothing to fix.
+- **Keeps the rules of the spec**: tests untouched (checked by checksums), no personal data, no commits, official
+  tools when told (`ruff format`).
+
+## Where it struggles (details in the roadmap's field notes)
+
+- **Holistic refactors**: task 2 made the code worse; the foreman redesigned the core instead.
+- **Edits through bash scripts** with quoting problems, even when the spec asks for edit_file (4a, 5).
+- **One tool call per turn**: steps = requests, so runs are long.
+- **When confused it reasons at length** (task 5: empty replies after 7-10 minutes, ~4k generated tokens per request
+  instead of ~700) and it cannot tell the foreman without stopping.
+- **A wrong acceptance test costs a lot**: task 5 lost ~20 minutes to a fixture bug of the foreman's.
+
+## What it saves
+
+The saving in percent comes only from the table above (and from the standard benchmark, the roadmap's cost ledger and benchmark item). Until a row
+is measured, the README makes no claim about it.

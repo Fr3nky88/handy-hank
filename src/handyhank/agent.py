@@ -1,10 +1,10 @@
 """The agent loop: one Agent per run, tools by name, pause/finish via exceptions, state saved after every step."""
 
 import json
-import os
 import subprocess
 import time
 import urllib.request
+from pathlib import Path
 from typing import Annotated
 
 from .config import CFG
@@ -16,6 +16,7 @@ from .tools import Toolbox, run_checks
 EXPLORE = {"read_file", "glob", "grep", "web_fetch", "web_search", "view_image"}  # read-only: count towards the block
 NEUTRAL = {"bash_output", "update_plan"}  # neither exploring nor progress
 NO_TOOL = "You did not call any tool. Call the right tool for the next step (or finish)."
+CUT = "Your reply was cut off because it was too long. Think less and call a tool now."
 PAUSED = "Not executed: paused."
 MAX_NO_TOOL = 15
 TOKENS_PER_CHAR = 0.3  # first guess; replaced by the ratio the server reports after each request
@@ -155,6 +156,8 @@ class Agent:
         st = self.st
         key = name + json.dumps(args, sort_keys=True)
         st["seen"][key] = st["seen"].get(key, 0) + 1
+        if st["seen"][key] >= 3:
+            self.run.event("anomaly", what="repeat", detail=f"{name} x{st['seen'][key]}")
         if name not in NEUTRAL:
             st["since_progress"] = st["since_progress"] + 1 if name in EXPLORE else 0
         note = f"\n\n[step {st['step']} of {self.max_steps}]"
@@ -167,27 +170,24 @@ class Agent:
             note += f"\nWARNING: {st['since_progress']} read-only steps in a row; {text}."
         return note
 
-    def deliver_notes(self) -> None:
-        """Deliver pending foreman notes from the inbox to the conversation."""
-        msgs = self.st["messages"]
-        for name in sorted(os.listdir(self.run.inbox)):
-            if not name.endswith(".txt"):
-                continue
-            path = os.path.join(self.run.inbox, name)
-            with open(path) as f:
-                text = f.read()
-            msgs.append({"role": "user", "content": "FOREMAN NOTE (sent while you work):\n" + text})
+    def read_inbox(self) -> bool:
+        """Deliver the foreman's notes; True when the foreman asked to stop."""
+        inbox = Path(self.run.inbox)
+        if (inbox / "stop").exists():
+            (inbox / "stop").unlink()
+            self.st.update(status="needs_input", question="Stopped by the foreman.", question_kind="stop")
+            return True
+        for note in sorted(inbox.glob("*.txt")):
+            text = note.read_text()
+            self.st["messages"].append({"role": "user", "content": "FOREMAN NOTE (sent while you work):\n" + text})
             self.run.event("note", text=text[:200])
-            os.remove(path)
+            note.unlink()
+        return False
 
     def turn(self) -> None:
         """One model request and the tool calls it asks for."""
-        stop = os.path.join(self.run.inbox, "stop")
-        if os.path.exists(stop):
-            os.remove(stop)
-            self.st.update(status="needs_input", question="Stopped by the foreman.", question_kind="stop")
+        if self.read_inbox():
             return
-        self.deliver_notes()
         st, msgs = self.st, self.st["messages"]
         m = self.model
         budget = context_window(m["url"], m["model"], m["context_tokens"]) - reply_room(m)  # compact near 90% of it
@@ -200,15 +200,28 @@ class Agent:
         st["tokens"]["prompt"] += usage.get("prompt_tokens", 0)
         st["tokens"]["completion"] += usage.get("completion_tokens", 0)
         st["tokens"]["requests"] += 1
-        message = reply["choices"][0]["message"]
+        choice = reply["choices"][0]
+        message, secs = choice["message"], round(time.time() - t0, 1)
         calls = message.get("tool_calls") or []
+        self.run.event(
+            "reply",
+            secs=secs,
+            prompt_tokens=usage.get("prompt_tokens", 0),
+            completion_tokens=usage.get("completion_tokens", 0),
+            finish_reason=choice.get("finish_reason"),
+            calls=len(calls),
+        )
+        if secs > 180:
+            self.run.event("anomaly", what="slow", detail=f"{secs} s")
         msgs.append(
             {"role": "assistant", "content": message.get("content") or "", **({"tool_calls": calls} if calls else {})}
         )
         if not calls:
             st["no_tool"] += 1
             self.run.log(f"[no tool {st['no_tool']}] {(message.get('content') or '')[:200]!r}")
-            msgs.append({"role": "user", "content": NO_TOOL})
+            cut = choice.get("finish_reason") == "length"
+            msgs.append({"role": "user", "content": CUT if cut else NO_TOOL})
+            self.run.event("anomaly", what="cut" if cut else "no_tool")
             return
         for i, call in enumerate(calls):
             st["step"] += 1
@@ -217,22 +230,32 @@ class Agent:
                 args = json.loads(call["function"].get("arguments") or "{}")
             except json.JSONDecodeError as e:
                 name, args = f"invalid_arguments({e})", {}
-            args_s = json.dumps(args, ensure_ascii=False)[:300]
-            self.run.log(f"[{st['step']}] {round(time.time() - t0)}s {name} {args_s}")
+            self.run.log(
+                f"[{st['step']}] {round(time.time() - t0)}s {name} {json.dumps(args, ensure_ascii=False)[:300]}"
+            )
+            t1 = time.time()
             try:
                 result = self.call(name, args)
             except Pause as p:
                 st.update(
                     status="needs_input", question=p.question, question_kind=p.kind, pending_call=call.get("id", "")
                 )
-                for other in calls[i + 1 :]:
-                    msgs.append({"role": "tool", "tool_call_id": other.get("id", ""), "content": PAUSED})
-                return
+                msgs += [{"role": "tool", "tool_call_id": c.get("id", ""), "content": PAUSED} for c in calls[i + 1 :]]
+                result = "paused"
             except Finished as f:
                 st.update(status="done", summary=f.summary, checks=f.checks)
                 msgs.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": "OK"})
+                result = "finished"
+            head = result.splitlines()[0][:160] if result else ""
+            args_json = json.dumps(args, ensure_ascii=False)[:200]
+            self.run.event(
+                "step", step=st["step"], tool=name, args=args_json, secs=round(time.time() - t1, 1), result=head
+            )
+            if st["status"] != "running":
                 return
-            self.run.log("     ->", result.splitlines()[0][:160] if result else "")
+            if head.startswith(("ERROR", "BLOCKED")):
+                self.run.event("anomaly", what="error", detail=head)
+            self.run.log("     ->", head)
             msgs.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": result + self.note(name, args)})
         msgs.extend(self.images)
         self.images.clear()

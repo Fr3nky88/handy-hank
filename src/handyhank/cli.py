@@ -47,7 +47,7 @@ def cmd_run(a):
 
 
 def cmd_resume(a):
-    run = Run(a.id)
+    run = existing_run(a.id)
     st = run.load()
     if st["status"] != "needs_input":
         sys.exit(f"task {a.id} is not waiting for an answer (status: {st['status']})")
@@ -60,7 +60,7 @@ def cmd_resume(a):
 
 
 def cmd_say(a):
-    run = Run(a.id)
+    run = existing_run(a.id)
     st = run.load()
     if st["status"] not in ("running", "needs_input"):
         sys.exit(f"task {a.id} is not running (status: {st['status']})")
@@ -77,7 +77,7 @@ def cmd_say(a):
 
 
 def cmd_report(a):
-    run = Run(a.id)
+    run = existing_run(a.id)
     print(report(run, run.load()))
 
 
@@ -95,6 +95,63 @@ def cmd_lesson(a):
     with open(USER_LESSONS_DIR / f"{a.topic}.md", "a") as f:
         f.write("- " + " ".join(a.text).strip() + "\n")
     print("lesson added to", a.topic)
+
+
+def existing_run(rid):
+    if not os.path.isdir(os.path.join(RUNS_DIR, rid)):
+        sys.exit(f"hank: no task {rid}")
+    return Run(rid)
+
+
+def read_events(run):
+    """The run's events, oldest first; a line still being written is left for later."""
+    path = Path(run.dir, "events.jsonl")
+    text = path.read_text() if path.exists() else ""
+    return [json.loads(line) for line in text.splitlines()[: text.count("\n")]]
+
+
+def event_line(e):
+    t = time.strftime("%H:%M:%S", time.localtime(e["t"]))
+    if e["kind"] == "step":
+        return f"{t} step {e['step']} {e['tool']} {e['secs']}s -> {e['result']}"
+    if e["kind"] == "anomaly":
+        return f"{t} ANOMALY {e['what']} {e.get('detail', '')}".rstrip()
+    if e["kind"] == "note":
+        return f"{t} NOTE {e['text']}"
+    return f"{t} end {e['status']}" + (f" ({e['reason']})" if e.get("reason") else "")
+
+
+def cmd_status(a):
+    run = existing_run(a.id)
+    st = run.load()
+    tk, steps = st["tokens"], [e for e in read_events(run) if e["kind"] == "step"][-5:]
+    print(f"{run.id}  {st['spec'].get('title', '')}")
+    print(
+        f"status: {st['status']} | step {st['step']} of {st['spec'].get('max_steps', '?')} | model: {st.get('model')}"
+    )
+    print(
+        f"{round((time.time() - st['started']) / 60, 1)} min | {tk['prompt']} tokens read, {tk['completion']} generated"
+    )
+    for title, text in (("Plan", st.get("plan")), ("Question for the foreman", st.get("question"))):
+        if text:
+            print(f"\n## {title}\n{text}")
+    print("\n## Last steps\n" + ("\n".join(f"{e['tool']} -> {e['result']}" for e in steps) or "(none)"))
+    print(f"\nnotes waiting: {len(list(Path(run.inbox).glob('*.txt')))}")
+
+
+def cmd_watch(a):
+    """Print the events so far, then follow; stop at an end event once the run is no longer running."""
+    run, seen = existing_run(a.id), 0
+    shown = {"anomaly", "note", "end"} | ({"step"} if a.steps else set())
+    while True:
+        events = read_events(run)
+        for e in events[seen:]:
+            if e["kind"] in shown:
+                print(event_line(e), flush=True)
+            if e["kind"] == "end" and run.load()["status"] != "running":
+                return
+        seen = len(events)
+        time.sleep(0.5)
 
 
 def cmd_stub(a):
@@ -141,6 +198,13 @@ def main():
     p = sub.add_parser("report", help="reprint the report")
     p.add_argument("id")
     p.set_defaults(func=cmd_report)
+    p = sub.add_parser("status", help="show a task's state (no model call)")
+    p.add_argument("id")
+    p.set_defaults(func=cmd_status)
+    p = sub.add_parser("watch", help="follow a task's events: anomalies, notes, end (--steps: every step)")
+    p.add_argument("id")
+    p.add_argument("--steps", action="store_true", help="also print step events")
+    p.set_defaults(func=cmd_watch)
     sub.add_parser("list", help="list tasks").set_defaults(func=cmd_list)
     p = sub.add_parser("lesson", help="add a lesson (general, angular, java, node, python, ...)")
     p.add_argument("topic")

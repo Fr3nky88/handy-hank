@@ -9,6 +9,19 @@ do the legwork.
 
 ## Concepts
 
+**Any task, not only code.** Hank does what the foreman's own agent would do: code, documents, research, data analysis,
+media (video, images, 3D through scripts and command-line tools), automation. Its tools are already general (terminal,
+files, web, browser, vision); what is task-specific lives in lessons and checks, not in code:
+
+- the system prompt is generic; software-engineering guidance is a topic lesson like `java` or `angular`;
+- **domain lessons** (`video`, `3d`, `docs`, `data`, `research`, ...) name the usual tools and how to verify the result;
+  picked by `topics:` in the spec or detected from the files;
+- **checks for non-code work**: objective ones first (the file exists and parses, duration and size with `ffprobe`,
+  mesh stats, number of sources), then a look with `view_image`, and for what is subjective a **judge**: a stronger
+  local model, or the foreman once at the end (the same hook as the guard model of the approvals layer);
+- **declared outputs**: `outputs:` in the spec lists the files the task must produce; the report shows them, with a
+  preview for images and a frame for videos.
+
 - **Task spec** (YAML): goal, context, acceptance criteria, **automated checks**, limits. Written by the foreman.
 - **Run**: Hank executes a spec as an agent loop with native tool calling. State lives in
   `~/.local/share/handyhank/runs/<run-id>/` (`state.json`, `log.txt`, `report.md`, `tmp/`).
@@ -35,6 +48,32 @@ Same kinds of tools a frontier coding agent has, nothing domain-specific (domain
 | `view_image` | only if `vision: true` (model loaded with its vision projector) |
 | `update_plan` | the model's own checklist, re-shown every 8 steps |
 | `run_checks`, `ask_foreman`, `finish` | see above |
+
+## Help for small models (what other projects found)
+
+Field-testing with a 3-bit local model showed three problems: it drafts the whole solution in hidden reasoning and
+then emits a tiny action (and the reasoning is dropped, so it drafts again next turn), it edits through bash heredocs
+instead of `edit_file`, and it plans for minutes when a task has many items. Other projects met the same problems:
+
+- **Reasoning in tool loops**: Anthropic, OpenAI (reasoning items, gpt-oss Harmony), DeepSeek and Qwen3's template keep
+  the reasoning within a tool-call chain and drop it at the next user message; OpenHands has a per-model
+  `send_reasoning_content`. MiniMax reports large gains from keeping it (τ² 87 vs 64). llama.cpp has a reasoning budget
+  (`reasoning_budget_tokens`, `reasoning_effort`), LM Studio accepts `reasoning_effort` (0.4.8+).
+  Hank: per-model `send_reasoning` (current chain only) and `extra_body` for such parameters.
+- **Edits**: exact string replacement was the most reliable format for Anthropic's SWE-bench agent; SWE-agent's
+  linter-gated edit raised resolved tasks from 15.0% to 18.0%, and its models "repeatedly edit the same code snippet"
+  after a syntax error; Aider found code wrapped in JSON worse for every model (escaping errors). Hank: keep
+  `edit_file`, answer with the changed lines, reject edits that break parsing, show the closest match on a miss, and
+  remind the model to use `edit_file` when it edits through bash (Claude Code does the same).
+- **Decomposition**: Claude Code's TodoWrite and OpenHands' task tracker keep one item in progress; Aider's
+  architect/editor split helps even weak pairs; long multi-step turns fail beyond ~6 steps without reasoning (Sinha et
+  al. 2025); splitting only when the executor fails works best (ADaPT); but drip-feeding requirements hurts (Laban et
+  al.), so each stage is a complete, self-contained spec. Hank: staged specs with at most 3 items per stage.
+
+Sources: Anthropic extended thinking docs; OpenAI reasoning guide and Harmony cookbook; DeepSeek thinking-mode guide;
+OpenHands `model_features.py` and task tracker; MiniMax M2 interleaved thinking note; llama.cpp server README; LM
+Studio 0.4.8 changelog; Anthropic "SWE-bench Sonnet" post; SWE-agent (arXiv 2405.15793); Aider "code in JSON" and
+"architect" posts; arXiv 2502.08235 (overthinking), 2509.09677, 2311.05772 (ADaPT), 2505.06120.
 
 ## Sandbox: every operating system
 
