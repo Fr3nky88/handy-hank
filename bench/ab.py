@@ -160,8 +160,12 @@ def cache_write_premium(usage, model):
     return (m5 * (1.25 * base - read) + h1 * (2 * base - read)) / 1e6
 
 
-def warm_up(stamp, model, budget):
-    """The session every task resumes with --full-context: it has read about 80k tokens of the standard library."""
+def warm_up(stamp, model, budget, cell=None):
+    """The session every task resumes with --full-context: it has read about 80k tokens of the standard library.
+    An existing warm-up cell is used as it is. Returns the cell, the session id and the session's cost."""
+    if cell:
+        events = [json.loads(x) for x in (cell / "transcript.jsonl").read_text().splitlines() if x.startswith("{")]
+        return cell, events[0]["session_id"], result(events)["total_cost_usd"]
     ref = AB / "ref"
     if not ref.exists():
         std = Path(sysconfig.get_paths()["stdlib"])
@@ -205,8 +209,11 @@ def run_cell(task, arm, cell, model, budget, warm=None):
     where = HOME / "work" if warm else cell / "work"
     prompt = f"Task, in the current folder {where}:\n{goal}\n{text}\nWhen you are done, end with a short summary."
     t0 = time.time()
-    events, timeout = session(cell, prompt, model, budget, deny, home_work=bool(warm), resume=warm and warm[1])
+    # a resumed session reports the warm-up's cost in its own: its cap and its cost count only what comes after
+    inherited = warm[2] if warm else 0
+    events, timeout = session(cell, prompt, model, budget + inherited, deny, bool(warm), warm and warm[1])
     res, first = result(events), first_usage(events)
+    cost = None if res.get("total_cost_usd") is None else res["total_cost_usd"] - inherited
     own = Counter(  # the foreman's own tool calls, not its subagents'
         b["name"]
         for e in events
@@ -220,10 +227,9 @@ def run_cell(task, arm, cell, model, budget, warm=None):
         "task": task,
         "arm": arm,
         **score(task, cell / "work"),
-        "cost_usd": res.get("total_cost_usd"),
-        "cost_in_use": None
-        if premium is None or res.get("total_cost_usd") is None
-        else res["total_cost_usd"] - premium,
+        "cost_usd": cost,
+        "cost_in_use": None if premium is None or cost is None else cost - premium,
+        "warm_up": str(warm[0]) if warm else None,
         "context_tokens": context(first),
         "minutes": round((time.time() - t0) / 60, 1),
         "turns": res.get("num_turns"),
@@ -247,6 +253,8 @@ def main():
     ap.add_argument("--budget", type=float, default=3.0, help="the cap of one session, in dollars")
     ap.add_argument("--total", type=float, default=20.0, help="stop starting sessions once this much is spent")
     ap.add_argument("--full-context", action="store_true", help="resume each task from a warm-up session")
+    ap.add_argument("--warm-up", metavar="CELL", type=Path, help="with --full-context, an existing warm-up cell")
+    ap.add_argument("--into", metavar="FILE", type=Path, help="add to this results file, skipping what it has")
     ap.add_argument("--rescore", metavar="FILE", help="run the checks again on the work dirs of a results file")
     args = ap.parse_args()
     if args.rescore:
@@ -254,14 +262,15 @@ def main():
     if not (AB / "venv/bin/hank").exists() or not shutil.which("bwrap"):
         raise SystemExit(f"needs bwrap, and hank installed in {AB}/venv")
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    out = BENCH / "results" / f"ab-{stamp}.jsonl"
+    out = args.into or BENCH / "results" / f"ab-{stamp}.jsonl"
     out.parent.mkdir(exist_ok=True)
+    done = {(r["task"], r["arm"]) for r in map(json.loads, out.read_text().splitlines())} if out.exists() else set()
     spent, warm = 0.0, None
     if args.full_context:
-        *warm, cost = warm_up(stamp, args.model, args.budget)
-        spent += cost
+        warm = warm_up(stamp, args.model, args.budget, args.warm_up)
+        spent += 0 if args.warm_up else warm[2]
     for task in args.tasks:
-        for arm in args.arms:
+        for arm in (a for a in args.arms if (task, a) not in done):
             if spent >= args.total:
                 raise SystemExit(f"stopped: {spent:.2f} $ spent, the total cap is {args.total} $")
             row = run_cell(task, arm, AB / "cells" / f"{stamp}-{task}-{arm}", args.model, args.budget, warm)
