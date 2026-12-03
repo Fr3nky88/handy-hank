@@ -126,6 +126,8 @@ def event_line(e):
         return f"{t} ANOMALY {e['what']} {e.get('detail', '')}".rstrip()
     if e["kind"] == "budget":
         return f"{t} budget: segment {e['segment']} (score {e['before']} -> {e['after']})"
+    if e["kind"] == "step_done":
+        return f"{t} STEP {e['step']} of {e['of']} done: {e['summary']}"
     if e["kind"] == "note":
         return f"{t} NOTE {e['text']}"
     return f"{t} end {e['status']}" + (f" ({e['reason']})" if e.get("reason") else "")
@@ -136,7 +138,9 @@ def cmd_status(a):
     st = run.load()
     tk, steps = st["tokens"], [e for e in read_events(run) if e["kind"] == "step"][-5:]
     print(f"{run.id}  {st['spec'].get('title', '')}")
-    print(f"status: {st['status']} | segment {st['segment']}, step {st['step']} | model: {st.get('model')}")
+    n = len(st["spec"].get("steps") or [])
+    stage = f"STEP {len(st['steps_done']) + 1} of {n} | " if n else ""
+    print(f"status: {st['status']} | {stage}segment {st['segment']}, step {st['step']} | model: {st.get('model')}")
     print(
         f"{round((time.time() - st['started']) / 60, 1)} min | {tk['prompt']} tokens read, {tk['completion']} generated"
     )
@@ -150,7 +154,7 @@ def cmd_status(a):
 def cmd_watch(a):
     """Print the events so far, then follow; stop at an end event once the run is no longer running."""
     run, seen = existing_run(a.id), 0
-    shown = {"anomaly", "note", "budget", "end"} | ({"step"} if a.steps else set())
+    shown = {"anomaly", "note", "budget", "step_done", "end"} | ({"step"} if a.steps else set())
     while True:
         events = read_events(run)
         for e in events[seen:]:

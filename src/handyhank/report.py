@@ -17,6 +17,8 @@ def report(run, st):
     steps_line = (
         f"steps: {st['step']} | segment {st['segment']} | minutes: {round((time.time() - st['started']) / 60, 1)}"
     )
+    if n := len(st["spec"].get("steps") or []):
+        steps_line += f" | STEP {len(st['steps_done']) + 1} of {n}"
     if st.get("model"):
         steps_line += f" | model: {st['model']}"
     steps_line += f" | local model: {tk['requests']} requests, {tk['prompt']} tokens read, {tk['completion']} generated"

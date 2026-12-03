@@ -39,4 +39,5 @@ class Run:
             st = json.load(f)
         st.setdefault("segment", 1)  # runs saved before the dynamic budget
         st.setdefault("score", 0)
+        st.setdefault("steps_done", [])  # runs saved before staged specs
         return st
