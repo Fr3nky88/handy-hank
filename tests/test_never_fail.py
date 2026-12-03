@@ -108,3 +108,11 @@ def test_sigterm_during_a_tool_call_pauses_with_a_valid_conversation(tmp_path, f
     msgs = seen[1]["messages"]
     assert answered(msgs)  # both calls have a result: the conversation stays valid
     assert msgs[-1] == {"role": "user", "content": "FOREMAN ANSWER:\nGo on."}
+
+
+def test_a_busy_server_429_is_retried(tmp_path, fake, spec):
+    script, seen, _, url = fake
+    script += [429, WRITE, FINISH]
+    r = hank(tmp_path, url, "run", spec, config=config(url))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(seen) == 3

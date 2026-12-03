@@ -85,7 +85,7 @@ def llm(m, messages: list, tools: list) -> dict:
             with urllib.request.urlopen(req, timeout=m["timeout"]) as r:
                 return json.load(r)
         except (OSError, http.client.HTTPException) as e:  # refused, dropped, timed out, HTTP errors
-            if isinstance(e, urllib.error.HTTPError) and e.code < 500:
+            if isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429:  # 429: busy, try later
                 raise  # the request itself is wrong: a retry would get the same answer
             if wait is None:
                 raise Pause(

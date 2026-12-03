@@ -25,15 +25,17 @@ MARKERS = {
 }
 
 
+def lesson(name):
+    """A lesson's text ("" if none); the user's lessons dir overrides the package defaults."""
+    user, pkg = USER_LESSONS_DIR / f"{name}.md", PKG_LESSONS / f"{name}.md"
+    p = user if user.exists() else pkg
+    return p.read_text().strip() if p.exists() else ""
+
+
 def lessons(topics):
-    out = []
-    for name in ["general", *topics]:
-        user = USER_LESSONS_DIR / f"{name}.md"
-        pkg = PKG_LESSONS / f"{name}.md"
-        p = user if user.exists() else pkg  # user dir overrides package defaults; new topics extend the set
-        if p.exists() and p.read_text().strip():
-            out.append(f"[{name}]\n" + p.read_text().strip())
-    return "\n".join(out)
+    """Topic and model lessons for the system prompt (the profile's working method goes into the task message)."""
+    names = ["general", *(t for t in topics if not t.startswith("profile-"))]
+    return "\n".join(f"[{n}]\n{text}" for n in names if (text := lesson(n)))
 
 
 def detect_topics(wt):
@@ -69,4 +71,6 @@ def first_message(spec, wt):
     for rel in spec.get("context_files", []):
         with contextlib.suppress(OSError):
             msg += f"\n\n--- {rel} ---\n" + cut(Path(wt, rel).read_text(encoding="utf-8", errors="replace"), 15000)
+    method = "\n".join(text for t in spec.get("topics", []) if t.startswith("profile-") and (text := lesson(t)))
+    msg += f"\n\nHOW TO WORK:\n{method}" if method else ""  # followed better here than in the system prompt
     return msg + ("\n\nPROJECT FILES (git):\n" + cut(files, 6000) if files.strip() else "")
