@@ -58,9 +58,16 @@ def size(messages: list) -> int:
 
 def llm(m, messages: list, tools: list) -> dict:
     body = {"model": m["model"], "temperature": m["temperature"], "max_tokens": reply_room(m)}
+    body.update(m["extra_body"])
+    last_user = max((i for i, msg in enumerate(messages) if msg["role"] == "user"), default=-1)
+    keep = m["send_reasoning"]  # reasoning of the current tool chain only, and only for models that use it
+    outgoing = [
+        x if keep and i > last_user else {k: v for k, v in x.items() if k != "reasoning_content"}
+        for i, x in enumerate(messages)
+    ]
     req = urllib.request.Request(
         m["url"],
-        json.dumps({**body, "messages": messages, "tools": tools}).encode(),
+        json.dumps({**body, "messages": outgoing, "tools": tools}).encode(),
         headers(m),
     )
     with urllib.request.urlopen(req, timeout=m["timeout"]) as r:
@@ -100,6 +107,7 @@ class Agent:
         if not self.model["vision"]:
             self.tools.pop("view_image")
         self.schemas = [schema(f) for f in self.tools.values()]
+        self.required = {s["function"]["name"]: s["function"]["parameters"].get("required", []) for s in self.schemas}
         self.images: list = []
         self.st["model"] = f"{self.model['name']} ({self.model['model']}, {self.model['profile']})"
 
@@ -144,6 +152,10 @@ class Agent:
             )
         if name not in self.tools:
             return f"ERROR: unknown tool '{name}'"
+        missing = [p for p in self.required[name] if p not in args]
+        if missing:
+            need = ", ".join(self.required[name])
+            return f"ERROR: {name} is missing {', '.join(missing)}; call it again with {need}."
         try:
             return self.tools[name](**args)
         except (Pause, Finished):
@@ -214,7 +226,12 @@ class Agent:
         if secs > 180:
             self.run.event("anomaly", what="slow", detail=f"{secs} s")
         msgs.append(
-            {"role": "assistant", "content": message.get("content") or "", **({"tool_calls": calls} if calls else {})}
+            {
+                "role": "assistant",
+                "content": message.get("content") or "",
+                **({"tool_calls": calls} if calls else {}),
+                **({"reasoning_content": message["reasoning_content"]} if message.get("reasoning_content") else {}),
+            }
         )
         if not calls:
             st["no_tool"] += 1

@@ -3,9 +3,8 @@ You have general tools: terminal (bash, and bash_background for servers/services
 web search and fetch,
 a real browser to try web apps (browser), image viewing (view_image, if available), a work plan (update_plan),
 acceptance checks, questions to the foreman.
-Project directory: {wt} (relative paths are relative to this). Temporary files: /tmp (inside the terminal) = {rt}.
-The terminal runs in a sandbox: you can read everything on the system, write only in the project, in /tmp and in package
-caches; no credentials.
+Project directory: {wt} (relative paths are relative to this).
+{terminal}
 How to work:
 - Understand what is needed, then act: don't read everything up front. Run builds/tests often: errors tell you what is
 missing.

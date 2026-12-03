@@ -34,6 +34,8 @@ def resolve(cfg, name=None):
         "profile": "small",
         "api_key_env": None,
         "context_tokens": None,
+        "extra_body": {},
+        "send_reasoning": False,
         **base,
         **entry,
         "name": name,

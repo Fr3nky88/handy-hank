@@ -1,7 +1,9 @@
 """Tool implementations for the local model (plain @tool methods; schemas are generated from signatures)."""
 
+import ast
 import base64
 import contextlib
+import difflib
 import glob
 import html
 import io
@@ -15,6 +17,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Annotated
+
+import yaml
 
 from . import sandbox as sb
 from .config import CFG, PKG_DIR
@@ -54,6 +58,18 @@ def find_playwright():
         pass
     pw = sorted(glob.glob(os.path.join(HOME, ".npm/_npx/*/node_modules/playwright-core")), key=os.path.getmtime)
     return pw[-1] if pw else None
+
+
+PARSERS = {".py": ast.parse, ".json": json.loads, ".yml": yaml.safe_load, ".yaml": yaml.safe_load}
+
+
+def parse_error(path, text):
+    """None if the text parses for this file type (or the type has no parser), else '<ExceptionName>: <message>'."""
+    parse = PARSERS.get(os.path.splitext(path)[1].lower())
+    try:
+        parse and parse(text)
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"
 
 
 def format_results(items):
@@ -148,7 +164,10 @@ class Toolbox:
         out = out.replace(self.wt + "/", "")
         lines = out.splitlines()
         body = out if len(out) <= 12000 else ("...[beginning omitted]\n" + "\n".join(lines[-200:]))[-12000:]
-        return f"rc={rc}\n{body}"
+        result = f"rc={rc}\n{body}"
+        if "<<" in command or re.search(r"\bsed\s+-[^\s]*i", command):
+            result += "\nNOTE: to change files use edit_file (exact replacement) or write_file, not scripts in bash."
+        return result
 
     # --- background processes (servers, watchers): live as long as the task
     @tool
@@ -247,7 +266,7 @@ class Toolbox:
     @tool
     def read_file(
         self,
-        path: Annotated[str, "path"],
+        path: Annotated[str, "file path, relative to the project"],
         offset: Annotated[int, "first line, default 1"] = 1,
         limit: Annotated[int, "number of lines, default 400"] = 400,
     ) -> str:
@@ -264,10 +283,15 @@ class Toolbox:
         )
 
     @tool
-    def write_file(self, path: Annotated[str, "path"], content: Annotated[str, "full content"]) -> str:
+    def write_file(
+        self, path: Annotated[str, "file path, relative to the project"], content: Annotated[str, "full content"]
+    ) -> str:
         """Create or overwrite a file with its full content."""
         p = self.path(path)
         self.check_write(p)
+        err = parse_error(path, content)
+        if err:
+            return f"ERROR: {path} would not parse after this change ({err}); the file was not changed."
         os.makedirs(os.path.dirname(p), exist_ok=True)
         Path(p).write_text(content, encoding="utf-8")
         return f"OK: wrote {path} ({len(content)} characters)"
@@ -275,7 +299,7 @@ class Toolbox:
     @tool
     def edit_file(
         self,
-        path: Annotated[str, "path"],
+        path: Annotated[str, "file path, relative to the project"],
         old: Annotated[str, "exact text to replace"],
         new: Annotated[str, "new text"],
         replace_all: Annotated[bool, "replace all occurrences"] = False,
@@ -286,12 +310,22 @@ class Toolbox:
         txt = Path(p).read_text(encoding="utf-8")
         n = txt.count(old)
         if n == 0 or (n > 1 and not replace_all):
-            return (
+            msg = (
                 f"ERROR: the text 'old' appears {n} times in {path} "
                 "(needs exactly 1, or replace_all=true). Re-read the file."
             )
-        Path(p).write_text(txt.replace(old, new) if replace_all else txt.replace(old, new, 1), encoding="utf-8")
-        return f"OK: edited {path} ({n if replace_all else 1} replacement(s))"
+            lines = txt.splitlines()
+            close = n == 0 and difflib.get_close_matches((old.splitlines() or [""])[0], lines, n=1, cutoff=0.5)
+            return msg + (f" closest line: {lines.index(close[0]) + 1}: {close[0]}" if close else "")
+        new_txt = txt.replace(old, new) if replace_all else txt.replace(old, new, 1)
+        err = parse_error(path, new_txt)
+        if err:
+            return f"ERROR: {path} would not parse after this change ({err}); the file was not changed."
+        Path(p).write_text(new_txt, encoding="utf-8")
+        first = new_txt[: txt.index(old)].count("\n")  # 0-based line where the (first) change starts
+        lines = new_txt.splitlines()[max(0, first - 2) : first + new.count("\n") + 3]
+        numbered = "\n".join(f"{i}: {line}" for i, line in enumerate(lines, max(1, first - 1)))
+        return f"OK: edited {path} ({n if replace_all else 1} replacement(s))\n{numbered}"
 
     @tool
     def glob(

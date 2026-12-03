@@ -72,3 +72,23 @@ def test_reasoning_of_the_current_chain_is_sent_back_only_when_asked(tmp_path, f
     assert (sent[-1].get("reasoning_content") == "I will write hello.txt first.") is send
     assert all("reasoning_content" not in m for m in seen[1]["messages"] if m["role"] != "assistant")
     assert json.dumps(seen[0]).count("reasoning_content") == 0
+
+
+def test_a_call_missing_a_required_argument_is_explained(tmp_path, fake, spec):
+    script, seen, _, url = fake
+    script += [
+        reply([call("edit_file", old="a", new="b")]),
+        reply([call("write_file", path="hello.txt", content="hi\n")]),
+        reply([call("finish", summary="ok")]),
+    ]
+    assert hank(tmp_path, url, "run", spec).returncode == 0
+    assert "edit_file is missing path; call it again with path, old, new." in seen[1]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("sandbox", [True, False])
+def test_the_prompt_says_whether_the_terminal_is_sandboxed(monkeypatch, sandbox):
+    from handyhank.prompts import system_prompt
+
+    monkeypatch.setitem(config.CFG, "sandbox", sandbox)
+    text = system_prompt({"topics": []}, "/w", "/r")
+    assert ("runs in a sandbox" in text) is sandbox and ("not sandboxed" in text) is not sandbox

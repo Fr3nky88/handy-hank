@@ -9,6 +9,12 @@ from .config import CFG, PKG_DIR, USER_LESSONS_DIR
 from .util import cut
 
 PKG_LESSONS = PKG_DIR / "lessons"
+TERMINAL = {
+    True: "Temporary files: /tmp (inside the terminal) = {rt}.\nThe terminal runs in a sandbox: you can read "
+    "everything on the system, write only in the project, in /tmp and in package caches; no credentials.",
+    False: "Temporary files: {rt}.\nThe terminal is not sandboxed: it runs with the user's permissions, so change only "
+    "what the task needs.",
+}
 MARKERS = {
     "angular.json": "angular",
     "pom.xml": "java",
@@ -44,7 +50,8 @@ def system_prompt(spec, wt, rt):
     language = CFG.get("language", "en")
     web_note = " (web search goes through the foreman)" if web == "foreman" else ""
     text = (PKG_DIR / "prompt.md").read_text()
-    return text.format(wt=wt, rt=rt, web_note=web_note, language=language) + (
+    terminal = TERMINAL[bool(CFG.get("sandbox", True))].format(rt=rt)
+    return text.format(wt=wt, terminal=terminal, web_note=web_note, language=language) + (
         f"\n\nLESSONS FROM PREVIOUS TASKS (respect them):\n{ls}" if ls else ""
     )
 

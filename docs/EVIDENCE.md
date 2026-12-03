@@ -35,6 +35,7 @@ How the numbers are measured:
 | 4b | cleanup, part 2 | 50 | 16 | 1.42M / 32k | ruff check and format clean, tests green | 1 docstring (restored two selector examples) |
 | 5 | model profiles (new module from 8 acceptance tests) | 60 | 67 | 2.13M / 136k | all 15 tests green, lint clean; size guard 1138 > 1130 accepted | none |
 | 6 | foreman messages, events, `watch`, `status` (2 stopped attempts, then 4 stages) | 156 | 121 | 2.82M / 231k | all 20 tests green, lint clean; stages 2 and 3 closed with `finish` | rewrote `status`/`watch` (112 → 66 lines) and the event code; two setup faults of the foreman's fixed |
+| 7 | small-model aids: edit feedback and parse guard, closest match, bash-edit reminder, per-model `extra_body` and `send_reasoning` (2 stages) | 44 | 14 | 0.73M / 26k | 27 tests green; both stages closed with `finish` | made the code shorter (parse table, edit snippet, reasoning filter); added the missing-argument check |
 
 ## Per-run data (how the worker model behaves)
 
@@ -53,6 +54,8 @@ inkling-2-mini; other models will be added as they are tried.
 | 6 stage 3 of 4, first try | 30 | 30 | 0 | 19.4k | 1,216 | 11 s | 2 | bash 29, update_plan 1 |
 | 6 stage 3 of 4, retry (test visible, plan first) | 30 (finished) | 30 | 0 | 19.9k | 909 | 9 s | 0 | bash 25, update_plan 2, grep 1, run_checks 1, finish 1 |
 | 6 stage 4 of 4, **no sandbox** | 30 | 28 | 1 | 22.8k | 2,754 | 14 s | 3 | bash 13, read_file 10, edit_file 5, update_plan 2 |
+| 7 stage A of 2 (how-to-work header) | 19 (finished) | 17 | 0 | 14.2k | 776 | 14 s | 0 | bash 6, edit_file 6, read_file 2, update_plan 2, run_checks 2, finish 1 |
+| 7 stage B of 2 (how-to-work header) | 25 (finished) | 23 | 0 | 21.2k | 568 | 12 s | 0 | edit_file 9, bash 7, read_file 5, update_plan 2, run_checks 1, finish 1 |
 
 Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
 model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
@@ -61,6 +64,9 @@ Task 6 compared three ways to give the same work: the whole task at once made th
 (~4.3k generated tokens per request, steps of 215-427 s) whether or not the files were in the first message; the same
 work split into four stages brought it down to ~900 tokens per request with no slow step. Stage 1 was finished in ~19
 steps; the other 11 went to a fault of the foreman's setup (`PYTHONPATH` leaking into the task), which Hank diagnosed.
+Task 7 added a short "how to work" header to each stage (plan first with `update_plan`, put the code in `edit_file`, one
+item at a time, never undo a done item): both stages finished on their own in 19 and 25 steps, 7 minutes each, with no
+slow step, and `edit_file` became the most used tool (9 of 25 in stage B).
 
 ## Saving on the paid foreman, per task
 
