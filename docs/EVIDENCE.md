@@ -38,6 +38,7 @@ How the numbers are measured:
 | 7 | small-model aids: edit feedback and parse guard, closest match, bash-edit reminder, per-model `extra_body` and `send_reasoning` (2 stages) | 44 | 14 | 0.73M / 26k | 27 tests green; both stages closed with `finish` | made the code shorter (parse table, edit snippet, reasoning filter); added the missing-argument check |
 | 8 | lessons per profile and per model; the small profile's working method as a lesson (1 stage, `send_reasoning` on) | 19 | 4 | 0.27M / 6k | 33 tests green; closed with `finish` | restored the lesson's list markers; model resolved before any setup, with a one-line error for an unknown name |
 | 9a | runs that do not fail: server errors retried then a pause, Ctrl-C and SIGTERM a pause, the answer a user message when no call is pending (2 stages, working method only in the lesson) | 47 | 9 | 0.80M / 13k | 39 tests green; both stages closed with `finish` | one loop made plainer (`answer_open_calls`) |
+| 9b | stall detection (four loop patterns, a warning, then a pause; thresholds per profile) (2 stages, working method as HOW TO WORK in the task message) | 51 | 18 | 1.21M / 28k | 48 tests green; both stages closed with `finish` | docstrings and one redundant line in `stall.py`; `check_stall` rewritten with early returns |
 
 ## Per-run data (how the worker model behaves)
 
@@ -61,6 +62,8 @@ inkling-2-mini; other models will be added as they are tried.
 | 8 (how-to-work header, `send_reasoning` on) | 19 (finished) | 19 | 0 | 14.0k | 298 | 7 s | 0 | bash 10, edit_file 3, update_plan 3, write_file 1, run_checks 1, finish 1 |
 | 9a stage 1 of 2 (lesson only, no header in the spec) | 27 (finished) | 27 | 0 | 19.4k | 234 | 5 s | 0 | bash 20, edit_file 5, run_checks 1, finish 1 |
 | 9a stage 2 of 2 (lesson only) | 20 (finished) | 18 | 0 | 15.3k | 360 | 10 s | 0 | bash 18, run_checks 1, finish 1 |
+| 9b stage 1 of 2 (HOW TO WORK in the task message) | 32 (finished) | 31 | 0 | 28.9k | 690 | 10 s | 1 | bash 11, edit_file 9, read_file 6, update_plan 2, grep 1, write_file 1, run_checks 1, finish 1 |
+| 9b stage 2 of 2 (HOW TO WORK in the task message, stall detection on) | 19 (finished) | 16 | 0 | 19.6k | 424 | 10 s | 0 | edit_file 6, read_file 4, bash 4, update_plan 2, run_checks 2, finish 1 |
 
 Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
 model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
@@ -82,6 +85,12 @@ finished on their own in about 4.5 minutes each, with few generated tokens (234 
 the model never called `update_plan` and edited through python heredocs again (5 `edit_file` of 27 steps in stage 1,
 none of 20 in stage 2, against 6-9 per stage in task 7). The spec gave the exact code, so the method did not decide
 the outcome here; on a harder stage it would. Stage 2 put two calls in one turn twice, the first batching seen.
+Task 9b put the same method into the first message as "HOW TO WORK" (still no header in the spec): the model
+planned with `update_plan` in both stages (after 6-8 reading steps, ticking the items at the end) and edited with
+`edit_file` again (9 plus one `write_file` in stage 1, 6 in stage 2, against 0-5 in task 9a), as in task 7 with the
+header in the spec; so the method is followed from the task message, not from the system prompt. Stage 1 took 13
+minutes, 6 of them in two steps (212 s and 166 s) that drafted the new module in reasoning before writing it. Stage 2
+ran with the stage-1 stall detector on and it flagged nothing, as it should in a run without loops.
 
 ## Saving on the paid foreman, per task
 

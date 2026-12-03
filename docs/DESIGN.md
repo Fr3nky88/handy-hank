@@ -197,9 +197,10 @@ lines; a check may give `metric: <regex>` with a number where lower is better). 
 not improved → pause for the foreman. A hard cap (e.g. 4× the budget, plus a wall-clock limit) is only a safety net.
 
 **Stall detection**, modeled on OpenHands' StuckDetector (the idea, not its code); a flat step count cannot tell a
-stuck agent from a working one. Checked after every step on a ring of the last 6 steps since the last foreman answer,
-each step kept as `(action key, result key, error?)`; cheap, no help from the spec. Thresholds are OpenHands' defaults,
-configurable per profile:
+stuck agent from a working one. Checked after every turn (`stall.py`) on a ring of the last steps (as many as the
+longest pattern) since the last foreman message, each step kept as `(action key, result key, error?)`; cheap, no help
+from the spec. Thresholds are OpenHands' defaults, profile knobs (`stall_repeat`, `stall_error`, `stall_monologue`,
+`stall_pingpong`) that a spec can override:
 
 | pattern | rule |
 |---|---|
@@ -207,14 +208,16 @@ configurable per profile:
 | repeated action and error | the same action failing 3 times in a row |
 | monologue | 3 identical replies without tool calls |
 | ping-pong | A-B-A-B-A-B over the last 6 steps, results included |
-| compaction loop | compaction cannot get the conversation under the budget (the recent messages alone are too big) |
+| compaction loop (not yet) | compaction cannot get the conversation under the budget (the recent messages alone are too big) |
 
 - *Same action*: tool name + arguments as sorted JSON. *Same result*: for `bash`, the command and the exit code (as
-  OpenHands does: output differs in pids and timings); for other tools, the result text with volatile parts removed
-  (numbers of seconds, pids, temp paths). *Error*: a result that starts with `ERROR` or a `bash` exit code other than 0.
+  OpenHands does: output differs in pids and timings); for other tools, the first line of the result without its
+  digits (seconds, counts, pids). *Error*: a result that starts with `ERROR` or a `bash` exit code other than 0.
 - On a stall OpenHands stops the agent with an error; Hank does not fail. First a message to the model naming the loop
-  ("you ran X three times with the same error: change approach, or ask the foreman"); if the stall continues, a
-  checkpoint (progress summary) and a pause for the foreman, who answers and resumes.
+  ("you ran X three times with the same error: change approach, or ask the foreman"); if a loop is found again
+  within a ring's length of steps after that warning, a pause for the foreman (`question_kind: stall`, the loop and
+  the last actions in the question), who answers and resumes; the answer starts a new ring. With segments, the pause
+  will also write a checkpoint (progress summary).
 
 ## Foreman-side cost ledger
 
