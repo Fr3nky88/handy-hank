@@ -45,6 +45,7 @@ How the numbers are measured:
 | 11 | polish from task 10's field notes: a plain folder's files in the first message and its changed files in the report, `LC_NUMERIC=C` for the task's commands, `view_image` with `more_paths` side by side (2 stages) | 52 | 13 | 0.71M / 18k | 81 tests green; both stages closed with `finish` | none in Hank's code (both diffs equal to the reference); after the field tests, a `view_image` docstring and a video-lesson line naming `more_paths` |
 | 12 | evidence pipeline, first half: `hank stats` (one row per run from `state.json` and `events.jsonl`) and `hank cost` (the foreman's tokens from its Claude Code session logs, each API call once) (2 stages) | 44 | 12 | 0.78M / 16k | 85 tests green; both stages closed with `finish` | none: both diffs equal to the foreman's reference |
 | 13 | the benchmark's local half: `bench/run.py` from 3 acceptance tests and a behavior checklist, **no code in the spec** (1 stage; the step-event fix and the six bench tasks written by the foreman) | 12 | 7 | 0.20M / 10k | 89 tests green at the first `run_checks`; closed with `finish` | cosmetic: a one-line skip message, a simpler run-id match, a file-safe model id, help texts, flushed progress lines |
+| 14 | judge checks (A); `hank verdict` and `hank stats --card` (B); field fixes: state before the baseline checks, a cut reply keeps its draft, only progress resets the reading block, a cut read ends with an outline (C) (a stopped unstaged attempt at A, then staged specs of 3, 2 and 3 steps) | 282 | 132 | 6.45M / 195k | 108 tests green; every step closed with `finish` | A: a failing judge skipped the next judge check, `judge()` and `image_url()` shortened; B: `card()` and `cmd_stats` shortened; C: the outline code rewritten shorter, the outline of a `read_file` only on a first read |
 
 ## Per-run data (how the worker model behaves)
 
@@ -93,6 +94,11 @@ stage 2: 16 s per step against 8.8 s per request).
 | 12 stage A of 2 (`hank stats`) | 19 (finished) | 16 | 0 | 16.0k | 411 | 9.1 s | 0 | bash 8, edit_file 6, update_plan 2, write_file 1, run_checks 1, finish 1 |
 | 12 stage B of 2 (`hank cost`; runner with stage A) | 25 (finished) | 25 | 0 | 20.9k | 387 | 11.2 s | 0 | bash 15, edit_file 6, update_plan 2, run_checks 1, finish 1 |
 | 13 (`bench/run.py`, a new 82-line file from a behavior checklist) | 12 (finished) | 12 | 0 | 16.8k | 865 | 6.7 s | 1 | bash 6, update_plan 3, write_file 1, run_checks 1, finish 1 |
+| 14 stage A, unstaged (judge checks; stopped: one edit) | 29 (stopped) | 28 | 0 | 27.0k | 1,468 | 9.7 s | 2 | bash 24, update_plan 2, read_file 1, grep 1, edit_file 1 |
+| 14 stage A, staged (3 steps) | 103 (finished) | 101 | 1 | 24.2k | 654 | 8.8 s | 2 | bash 74, edit_file 22, update_plan 3, finish 3, run_checks 1 |
+| 14 stage B (`hank verdict`, `hank stats --card`; 2 steps) | 50 (finished) | 48 | 0 | 19.6k | 450 | 8.6 s | 0 | bash 38, edit_file 7, finish 2, run_checks 2, update_plan 1 |
+| 14 stage C (field fixes; 3 steps) | 100 (finished) | 99 | 0 | 23.3k | 671 | 10.0 s | 1 | bash 72, edit_file 20, finish 3, update_plan 3, ask_foreman 1, run_checks 1 |
+| 14, the bench data task with a chart judge | 18 (finished) | 18 | 0 | 9.1k | 266 | 6.3 s | 0 | bash 11, update_plan 2, view_image 2, write_file 1, run_checks 1, finish 1 |
 
 Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
 model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
@@ -158,6 +164,12 @@ check was green at the first `run_checks`; the review changed details only. The 
 fresh context; its own log read with `hank cost` before these docs): 106 API calls, 0.27M tokens written to the cache,
 22.1M read from it, 134k output. Most of it went to designing and verifying the six benchmark tasks and to waiting on
 the runs: each wait is a call that reads the whole context again.
+Task 14 went back to big stages, and they were slow: the unstaged stage A read for 28 steps with one edit, in turns
+of up to 382 s, and was stopped; its staged rerun took 103 steps, with whole-file reads of step 3's files during step
+2 and prompts near 30k tokens. Stage B (2 steps) was the cheapest, 50 steps. Stage C closed each step with `finish`
+after one note from the foreman (step 17: "you have read enough, edit now") and one pause on the foreman's own fault:
+the step's test filter `-k "state or cut"` also picked the outline tests of step 3, and Hank asked instead of
+finishing; the filter was narrowed and the run resumed.
 
 ## Non-code tasks (field tests)
 
@@ -267,6 +279,44 @@ tasks, the checks and the lessons; the specs state the problem, not the solution
 look at variance, not a distribution: steps varied by up to 1.7 times between runs of the same task (feature 10-15,
 api-change 7-12, video 17-26). The paid half (foreman alone against foreman + Hank) is not measured: no `claude`
 command was run.
+
+## Judge checks (task 14)
+
+A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`
+sends the criteria and the files (images as `image_url` parts) in a fresh request to the judge model (`judge_model`
+in the spec or the config, else the run's model), which ends its answer with `VERDICT: PASS` or `VERDICT: FAIL`.
+Field test, 2026-12-03: six images, three requests each, the judge **inkling-2-mini, the same model as the worker**;
+about 690 prompt tokens per request (one image and the criteria).
+
+| image | expected | verdicts | median seconds | median generated tokens |
+|---|---|---|---|---|
+| bar chart of revenue per month, good | PASS | PASS 3 of 3 | 12.2 | 422 |
+| the same chart without axis labels | FAIL | FAIL 3 of 3 | 15.8 | 565 |
+| the same chart with a month missing | FAIL | FAIL 3 of 3 | 27.6 | 1,012 |
+| a blank image | FAIL | FAIL 3 of 3 | 5.9 | 184 |
+| title card, centered and readable | PASS | PASS 3 of 3 | 11.0 | 374 |
+| title card with the text in a corner | FAIL | FAIL 3 of 3 | 7.8 | 253 |
+
+18 of 18 verdicts right. Caveats: the judge is the worker's own model, so a blind spot of the worker is likely the
+judge's too; the cases are clear-cut (labels gone, a bar gone, nothing drawn), so subtle defects (one wrong bar
+height, a label that overlaps, slightly off-center text) are untested. A judge from another model and harder cases
+come with the benchmark item.
+
+A real run with a judge: the benchmark's data task with a `chart-judge` check (a title, a label on each axis, six
+bars with their months) next to its command check. 18 steps, 3.5 minutes; the judge said PASS at `run_checks` and
+again at `finish` (13 s each, 1,932 judge tokens in all); the foreman looked at the chart and agreed.
+
+### Report card (`hank stats --card`, 2026-12-03)
+
+The foreman's verdicts (`hank verdict`): the 18 benchmark runs of task 13 and the real run with a judge pass; the
+development stages of tasks 13 and 14 that were kept with fixes in review, and the stopped first attempt at stage A,
+fail. The first row is the runs older than the model field.
+
+```
+model                            runs  finished  paused  pass  fail  pass_rate  median_steps  median_minutes  tokens_per_run
+                                 3     0         0       0     0                60                            2096794
+inkling (inkling-2-mini, small)  58    51        1       19    5     0.79       17.5          3.7             348847
+```
 
 ## Saving on the paid foreman, per task
 

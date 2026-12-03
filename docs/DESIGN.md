@@ -94,6 +94,10 @@ Same kinds of tools a frontier coding agent has, nothing domain-specific (domain
 | `update_plan` | the model's own checklist, re-shown every 8 steps |
 | `run_checks`, `ask_foreman`, `finish` | see above |
 
+A cut read (`bash` output over 12,000 characters, a first `read_file` that does not show the whole file) ends with
+the file's outline, the lines that define something with their numbers (`ast` for Python, a regex otherwise), so the
+model reads only the part it needs instead of reading the file again in pieces.
+
 ## Help for small models (what other projects found)
 
 Field-testing with a 3-bit local model showed three problems: it drafts the whole solution in hidden reasoning and
@@ -104,7 +108,9 @@ instead of `edit_file`, and it plans for minutes when a task has many items. Oth
   the reasoning within a tool-call chain and drop it at the next user message; OpenHands has a per-model
   `send_reasoning_content`. MiniMax reports large gains from keeping it (τ² 87 vs 64). llama.cpp has a reasoning budget
   (`reasoning_budget_tokens`, `reasoning_effort`), LM Studio accepts `reasoning_effort` (0.4.8+).
-  Hank: per-model `send_reasoning` (current chain only) and `extra_body` for such parameters.
+  Hank: per-model `send_reasoning` (current chain only) and `extra_body` for such parameters. A reply cut by the
+  output limit (`finish_reason` "length") is followed by a user message, which would drop its draft: its last 4,000
+  characters of reasoning go into the reply's content.
 - **Edits**: exact string replacement was the most reliable format for Anthropic's SWE-bench agent; SWE-agent's
   linter-gated edit raised resolved tasks from 15.0% to 18.0%, and its models "repeatedly edit the same code snippet"
   after a syntax error; Aider found code wrapped in JSON worse for every model (escaping errors). Hank: keep
@@ -194,7 +200,7 @@ max_parallel: 1               # concurrent runs; raise it for servers that batch
 |---|---|---|---|
 | steps per budget segment (`max_steps`) | 50 | 100 | 200 |
 | budget segments before a pause (`max_segments`) | 4 | 4 | 4 |
-| read-only streak before the block | 12 | 25 | off (warning only) |
+| read-only streak before the block (only an edit, or a command that changed a file of the work, ends it) | 12 | 25 | off (warning only) |
 | plan reminder every | 8 steps | 15 steps | 30 steps |
 | segment length before a summary checkpoint | 30 steps | 60 steps | context-based only |
 
