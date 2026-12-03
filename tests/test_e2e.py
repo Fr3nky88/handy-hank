@@ -96,7 +96,7 @@ def test_pause_and_resume(tmp_path, llm, task):
 def test_step_limit(tmp_path, llm, task):
     script, _, url = llm
     _, spec = task
-    script += [tool_call("glob", pattern="*")] * 5
+    script += [tool_call("glob", pattern=p) for p in "abcde"]  # varied: a loop would be a stall, not the limit
     r = hank(tmp_path, url, "run", str(spec))
     assert r.returncode == 4, r.stdout + r.stderr
     assert "status: max_steps" in r.stdout

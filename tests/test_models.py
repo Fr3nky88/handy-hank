@@ -94,15 +94,15 @@ def test_unknown_model_or_profile_is_an_error():
 
 
 def test_profiles_set_the_guard_rails_and_the_spec_overrides_them():
-    assert models.PROFILES["small"] == {"max_steps": 50, "max_explore": 12, "plan_every": 8}
-    assert models.PROFILES["medium"] == {"max_steps": 100, "max_explore": 25, "plan_every": 15}
-    assert models.PROFILES["large"] == {"max_steps": 200, "max_explore": None, "plan_every": 30}
+    assert models.PROFILES["small"].items() >= {"max_steps": 50, "max_explore": 12, "plan_every": 8}.items()
+    assert models.PROFILES["medium"].items() >= {"max_steps": 100, "max_explore": 25, "plan_every": 15}.items()
+    assert models.PROFILES["large"].items() >= {"max_steps": 200, "max_explore": None, "plan_every": 30}.items()
     large = {"profile": "large"}
     assert models.limits(large, {}) == models.PROFILES["large"]
     assert models.limits(large, {"max_steps": 7, "max_explore": 3}) == {
+        **models.PROFILES["large"],
         "max_steps": 7,
         "max_explore": 3,
-        "plan_every": 30,
     }
 
 
