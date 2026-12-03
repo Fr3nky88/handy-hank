@@ -133,6 +133,42 @@ OpenHands `model_features.py` and task tracker; MiniMax M2 interleaved thinking 
 Studio 0.4.8 changelog; Anthropic "SWE-bench Sonnet" post; SWE-agent (arXiv 2405.15793); Aider "code in JSON" and
 "architect" posts; arXiv 2502.08235 (overthinking), 2509.09677, 2311.05772 (ADaPT), 2505.06120.
 
+## When the model is the problem
+
+Most users run one local model, so Hank cannot fix a model by switching to another. It has to notice, fail cheaply,
+and tell the foreman what to change.
+
+What other projects found:
+- **Analysis paralysis.** In OpenHands on SWE-bench (19 models), reasoning models stayed stuck planning about three
+  times as often as non-reasoning ones, and the more they overthought, the fewer issues they solved (Cuadron et al.,
+  arXiv 2502.08235). Native function calling helped. No general fix was found.
+- **Thinking budgets.** Qwen3 stops thinking at a budget, inserts a "time is limited, answer now" sentence and closes
+  the thinking block (arXiv 2505.09388). It needs control of the generation on the server side. llama.cpp has a
+  reasoning budget, with open reports of loops and hangs.
+- **Sampling.** Qwen advises against greedy decoding in thinking mode (endless repetition). Low-bit quantization makes
+  loops worse, and temperature only partly helps (arXiv 2606.02011).
+- **Multi-turn degradation.** One message beats a long conversation (arXiv 2505.06120). Hank's checkpoints restart
+  from one consolidated message.
+
+What we measured with inkling-2-mini (IQ3_S, LM Studio; task 16a, EVIDENCE):
+- On a 3D mesh built by hand, it reasoned to the reply cap four times in a row (~440 s each) and never wrote a file.
+  New wording after a cut changed nothing. None of nine thinking switches stopped it: the template's
+  `reasoning_effort` (default 0.9) set through the request, `chat_template_kwargs`, and a "Thinking effort level"
+  line in the prompt.
+- On a small request, only that prompt line halved the thinking.
+- The model's recommended temperature (1.0, in the GGUF) made thinking about 1.7 times longer than our 0.2. Measure
+  per model: do not assume.
+- The same box passed in 33 steps once OpenSCAD was installed. The right tool turned a proof into a few lines.
+
+Hank's answer (task 17):
+- **Fail cheaply.** A smaller reply cap after a cut, and a pause after two cuts in a row.
+- **Diagnose in the pause.** Model, spec or environment, from the signals Hank records already.
+- **Give the foreman options by cost.** The approach or the tool in a note, a split spec, the hard piece written
+  by the foreman, taking over.
+
+Choosing the tool and the approach is the foreman's job. Hank's job is to show quickly when the model cannot do it
+alone.
+
 ## Sandbox: every operating system
 
 The local model runs commands without a human approving each step, so the worst case must stay small: a mistake or a
