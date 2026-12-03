@@ -420,6 +420,62 @@ missing) or a write was refused; the spec or its checks when the last 8 tool res
 the model. The review dropped Hank's first version, which matched words such as "denied" or "No such file" in any
 recent result: a grep line or the model's own wrong path read as the environment.
 
+## Other models (task 16b)
+
+Hank was tuned almost only on inkling-2-mini. Task 16b ran the benchmark with three other models the owner had
+downloaded, to see what holds for any model and what was inkling's. Setup: LM Studio on the same machine (Radeon RX
+6800 XT, 16 GB, about 2.1 GB of it taken by the desktop), each model F16 or as downloaded, one at a time, parallel 1,
+temperature 0.2 as for inkling, a separate config through `HANDYHANK_CONFIG`, the stable runner at `77aa9bf` (spark,
+minicpm), `99e195c` (qwen) and `6b82273` (qwen's two reruns), one run per task, 2026-12-03. spark ran all thirteen
+tasks; minicpm and qwen ran the six easy ones only, because the full set took about five hours with spark (owner).
+
+| model | size, context | easy six | all thirteen | minutes, easy six | generated per request (median) | median model s | cut replies |
+|---|---|---|---|---|---|---|---|
+| inkling-2-mini (as in "Setup") | 128x1.8B MoE, IQ3_S, 64k | 18/18 (3 runs) | 12/13 | about 15 | 281 | 5.8 | 0 on the easy six |
+| spark-x2.5-4b | 4.1B, F16, 64k | 4/6 | 6/13 | 147.5 | 2,034 | 10.0 | 12 on the easy six |
+| minicpm5-2b | 2.6B, F16, 64k | 4/6 | not run | 16.0 | 239 | 3.5 | 0 |
+| qwen3.8-27b-gsq-rco | 27B dense, IQ3_XXS, 32k then 24k | 4/6 at 32k, 6/6 with the two crashed tasks rerun at 24k | not run | 18.3 (5.2 for the reruns) | 379 | 8.7 | 0 |
+
+spark per task (all thirteen): pass on api-change (28 steps, 20.5 min), bugfix (14, 7.9), data (18, 9.5), feature (25,
+15.7), refactor (52, 35.0) and web-page (13, 7.1); a `model` pause on 3d-print (8.7 min), 3d-print-openscad (9.1),
+lint (31.9), long-chain (54.5), multifile-bug (21.5), research-offline (13.3) and video (62.0).
+
+What the runs show:
+- **Every one of spark's seven failures is the same one:** it reasons up to the reply limit (16,384 tokens, about 7
+  minutes at its speed) without a tool call, twice, and task 17's pause stops it with "LIKELY CAUSE: the model". In
+  research-offline its cut reasoning already held the answers ("So my answers are: ...") and went on doubting them.
+  No failure came from Hank, the spec or the sandbox. Task 17's pause ended each of them after two cut replies.
+- **minicpm is the fastest model and writes working but wordy code.** Its bugfix handles the test's cases with a
+  special case (a factor of 10 for one decimal); its feature reformats an argument it did not have to touch and
+  rebuilds a `Counter` in four lines where one would do. Its data script is short and clean. In api-change it edited
+  the benchmark's source files (`bench/api-change/files/`) instead of its work dir: the write guard refused five writes
+  and it then spent about 40 bash calls trying to get around the refusal, until the budget pause. The diagnosis named
+  the environment; it now names the spec or the path (commit `99e195c`).
+- **qwen used the fewest steps** (8 to 16 on the easy six). Its two failures at 32k were not the model's: LM Studio's
+  engine died during generation ("Channel Error ... terminated" in the server log) and the server answered HTTP 400.
+  LM Studio's own estimate for this model is 14.0 GiB at 32k and 13.4 GiB at 24k, with about 14.2 GiB free; both
+  tasks passed at 24k with no crash. Hank marked those runs failed because a 4xx meant "the request is wrong"; such an
+  error now pauses the run with the server's message (commit `6b82273`).
+- **The checks verify that the code works, not that it is well written.** The foreman's review stays needed with
+  small models.
+
+Which request field makes a model think less (2 samples each, LM Studio, a request to write `primes.py` with a tool,
+reasoning length in characters):
+
+| field | spark-x2.5-4b | minicpm5-2b | qwen3.8-27b |
+|---|---|---|---|
+| none (default) | 3,191 / 4,011 | 2,087 / 3,844 | 1,204 / 1,424 |
+| `reasoning_effort: "low"` | 3,048 / 1,663 | 455 / 1,725 | 2,115 / 1,059 |
+| `reasoning_effort: "none"` | 0 / 0 | 0 / 0 | 0 / 0 |
+| `chat_template_kwargs: {enable_thinking: false}` | 1,373 / 2,598 | 2,168 / 2,825 | 1,345 / 2,328 |
+| `chat_template_kwargs: {reasoning_effort: "low"}` | 2,802 / 1,616 | 2,396 / 4,487 | 2,660 / 1,332 |
+| `think: false` | 2,963 / 12,489 | 3,969 / 2,385 | 5,307 / 1,323 |
+
+On LM Studio only the top-level `reasoning_effort: "none"` changed the reasoning in a measurable way: it turned it off
+for all three models, which still called the tool (about 5x fewer tokens). "low" stayed within the spread of two
+samples, and the template fields and `think` did nothing, even `enable_thinking` on a Qwen model. A model's `extra_body`
+in the config can carry the field today; whether it helps on real tasks is not measured yet.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`
