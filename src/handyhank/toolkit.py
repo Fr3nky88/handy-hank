@@ -23,10 +23,20 @@ class Finished(Exception):
         self.summary, self.checks = summary, checks
 
 
-def tool(fn):
-    """Mark a method as a tool for the local model. Parameters must be Annotated[type, "description"]."""
-    fn.is_tool = True
-    return fn
+def tool(fn=None, *, topics=None):
+    """Mark a method as a tool for the local model. Parameters must be Annotated[type, "description"].
+
+    With `topics`, the tool is sent only to tasks with one of those topics (or that name it in `tools:`);
+    without them it is a core tool and always sent.
+    """
+
+    def mark(f):
+        f.is_tool = True
+        if topics:
+            f.tool_topics = set(topics)
+        return f
+
+    return mark(fn) if fn is not None else mark
 
 
 def _json_type(typ) -> dict:
@@ -62,3 +72,16 @@ def schema(fn) -> dict:
 def tools_of(*objects) -> dict:
     """All @tool methods of the given objects, by name (bound, ready to call with keyword arguments)."""
     return {name: m for obj in objects for name, m in inspect.getmembers(obj, callable) if getattr(m, "is_tool", False)}
+
+
+def pick(tools, topics, names=()):
+    """The tools a run sends, in the same order as `tools`: core tools, topic-matching tools and named ones."""
+    for name in names:
+        if name not in tools:
+            raise ValueError(f"unknown tool {name!r}; known tools: {', '.join(tools)}")
+    topics = set(topics)
+    return {
+        n: m
+        for n, m in tools.items()
+        if not getattr(m, "tool_topics", None) or set(m.tool_topics) & topics or n in names
+    }

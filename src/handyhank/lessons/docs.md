@@ -1,5 +1,5 @@
 - Write Markdown as the source and convert it with pandoc when another format is asked (`pandoc in.md -o out.docx`, `pandoc in.md -s -o out.html`; PDF needs a LaTeX engine or --pdf-engine); check first that the tool is installed, and if not, ask the foreman or deliver Markdown.
 - Check the structure, not only the text: one top-level title, heading levels without jumps, every section the task asks for present (`grep -n '^#' doc.md` prints the outline).
-- Check every link: relative links must point to files that exist; fetch web links (web_fetch, or `curl -sIL -o /dev/null -w '%{http_code}' URL`) and fix or drop the broken ones.
+- Check every link: relative links must point to files that exist; check web links with `curl -sIL -o /dev/null -w '%{http_code}' URL` and fix or drop the broken ones.
 - After a conversion, read the result back to see that nothing was lost (`pandoc out.docx -t plain | head -50`, `pdftotext out.pdf - | head -50`); when the layout matters, render a page to an image and look at it with view_image.
 - Keep names, numbers, dates and quotes exactly as in the sources, and mark what is still to be confirmed.

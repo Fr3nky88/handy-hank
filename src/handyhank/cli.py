@@ -23,6 +23,8 @@ from .prompts import detect_topics
 from .report import report
 from .run import Run
 from .stats import card, cost, newest_session, read_events, run_stats, table
+from .toolkit import pick, tools_of
+from .tools import Toolbox
 
 EXIT = {"done": 0, "needs_input": 3}
 
@@ -31,6 +33,7 @@ def cmd_run(a):
     spec = yaml.safe_load(Path(a.spec).read_text())
     try:
         model = resolve(CFG, spec.get("model"))  # before any setup: a wrong name leaves no run behind
+        pick(tools_of(Toolbox, Agent), spec.get("topics") or [], spec.get("tools") or ())
     except ValueError as e:
         sys.exit(f"hank: {e}")
     rid = time.strftime("%Y%m%d-%H%M%S-") + re.sub(r"[^a-z0-9]+", "-", spec.get("title", "task").lower())[:30].strip(
@@ -64,6 +67,7 @@ def cmd_resume(a):
     if not answer and not a.answer_file:
         sys.exit("hank resume: provide --answer-file FILE or an answer argument")
     answer_pause(st, answer)
+    run.save(st)
     run.log("== RESUME with foreman answer")
     guarded(run, st)
 

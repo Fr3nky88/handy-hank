@@ -76,7 +76,8 @@ def test_finish_is_gated_by_checks(tmp_path, llm, task):
     assert (repo / "hello.txt").read_text() == "hi\n"
     assert seen[1]["messages"][-1]["content"].startswith("FINISH REFUSED")
     offered = {t["function"]["name"] for t in seen[0]["tools"]}
-    assert {"bash", "read_file", "write_file", "edit_file", "web_fetch", "ask_foreman", "finish"} <= offered
+    assert {"bash", "read_file", "write_file", "edit_file", "ask_foreman", "finish"} <= offered
+    assert "web_fetch" not in offered  # web tools go only to research tasks
 
 
 def test_pause_and_resume(tmp_path, llm, task):

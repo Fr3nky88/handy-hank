@@ -22,7 +22,7 @@ MARKERS = {  # a marker file and its topic; every code project also gets the sof
     "requirements.txt": "python",
     "go.mod": "go",
     "Cargo.toml": "rust",
-    "package.json": "software",
+    "package.json": "web",
     "pom.xml": "software",
     "build.gradle": "software",
 }
@@ -51,7 +51,7 @@ def system_prompt(spec, wt, rt):
     ls = lessons(spec["topics"])
     web = (CFG.get("web_search") or {}).get("backend", "foreman")
     language = CFG.get("language", "en")
-    web_note = " (web search goes through the foreman)" if web == "foreman" else ""
+    web_note = "; web search goes through the foreman" if web == "foreman" else ""
     text = (PKG_DIR / "prompt.md").read_text()
     terminal = TERMINAL[bool(CFG.get("sandbox", True))].format(rt=rt)
     return text.format(wt=wt, terminal=terminal, web_note=web_note, language=language) + (

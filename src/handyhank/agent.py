@@ -14,7 +14,7 @@ from .config import CFG
 from .models import STALL, context_window, headers, limits, reply_room, resolve
 from .prompts import first_message, system_prompt
 from .stall import stalled, step_key
-from .toolkit import Finished, Pause, schema, tool, tools_of
+from .toolkit import Finished, Pause, pick, schema, tool, tools_of
 from .tools import IMAGES, Toolbox, image_url, run_checks, work_state
 from .util import cut
 
@@ -178,7 +178,7 @@ class Agent:
         self.plan_every = int(lim["plan_every"])
         self.max_segments = int(lim["max_segments"])
         self.stall = {k: lim[k] for k in STALL}
-        self.tools = tools_of(self.box, self)
+        self.tools = pick(tools_of(self.box, self), self.spec["topics"], self.spec.get("tools") or ())
         if not self.model["vision"]:
             self.tools.pop("view_image")
         self.schemas = [schema(f) for f in self.tools.values()]
@@ -451,6 +451,7 @@ class Agent:
                     break
                 if st["step"] >= st["segment"] * self.max_steps:
                     self.end_segment()
+                    self.run.save(st)  # a budget extension (or pause) is visible at once
                     continue
                 self.turn()
                 self.check_stall()
