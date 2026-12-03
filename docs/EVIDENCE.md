@@ -75,8 +75,10 @@ inkling-2-mini; other models will be added as they are tried.
 | field test 9d: the same task as one spec | 16 (finished) | 16 | 0 | 6.3k | 230 | 6 s | 0 | bash 7, update_plan 3, write_file 2, edit_file 2, run_checks 1, finish 1 |
 | 10 stage A of 2 (generic prompt, `software` lesson, topic detection) | 22 (finished) | 19 | 0 | 13.7k | 310 | 7 s | 0 | bash 7, read_file 5, edit_file 4, update_plan 2, grep 1, write_file 1, run_checks 1, finish 1 |
 | 10 stage B of 2 (`outputs:`; runner with stage A) | 15 (finished) | 14 | 0 | 10.4k | 313 | 10 s | 0 | bash 6, edit_file 5, update_plan 2, run_checks 1, finish 1 |
-| field test 10: data summary and chart, plain folder (`topics: [data]`) | 15 (finished) | 15 | 0 | 6.7k | 267 | 5 s | 0 | bash 9, update_plan 2, write_file 1, view_image 1, run_checks 1, finish 1 |
-| field test 10: 3 s title video, plain folder (`topics: [video]`) | 11 (finished) | 10 | 0 | 7.7k | 257 | 6 s | 0 | bash 6, update_plan 2, view_image 1, run_checks 1, finish 1 |
+| field test 10: data summary and chart, plain folder (`topics: [data]`; stale `[general]` lesson, see below) | 15 (finished) | 15 | 0 | 6.7k | 267 | 5 s | 0 | bash 9, update_plan 2, write_file 1, view_image 1, run_checks 1, finish 1 |
+| field test 10: 3 s title video, plain folder (`topics: [video]`; stale `[general]` lesson) | 11 (finished) | 10 | 0 | 7.7k | 257 | 6 s | 0 | bash 6, update_plan 2, view_image 1, run_checks 1, finish 1 |
+| field test 10 again, data, clean runner | 18 (finished) | 17 | 0 | 8.1k | 398 | 7 s | 0 | bash 12, update_plan 2, write_file 1, view_image 1, run_checks 1, finish 1 |
+| field test 10 again, video, clean runner | 16 (finished) | 16 | 0 | 7.8k | 170 | 7 s | 0 | bash 7, view_image 5, update_plan 2, run_checks 1, finish 1 |
 
 Reading: compaction sized on the real context (from 4b) cut the prompt per request by a third; with a clear task the
 model generates ~650 tokens per request and takes ~10 s per step; when confused (5) it generates three times as much
@@ -130,17 +132,23 @@ check scripts; that is allowed, and a check that printed the answer would hand i
 
 | task | outputs | checks | steps | min | tokens read / generated | outcome |
 |---|---|---|---|---|---|---|
-| data: revenue per region from a 20-row CSV, a Markdown summary and a bar chart | `summary.md`, `chart.png` | the four region totals and the overall total, the top region (South, 0.49 ahead of East), a valid PNG, inputs unchanged | 15 | 2.4 | 100k / 4.0k | all checks passed at the first `run_checks`; the chart is correct and readable |
-| video: a 3 s 1280x720 30 fps H.264 title card, white text on dark blue, fading in from black | `title.mp4` | codec, size and frame rate, duration (`ffprobe`); frames at 0.05 s and 2 s: a fade from black, text present, blue background | 11 | 1.6 | 77k / 2.6k | all checks passed at the first `run_checks`; the frame looks right |
+| data: revenue per region from a 20-row CSV, a Markdown summary and a bar chart | `summary.md`, `chart.png` | the four region totals and the overall total, the top region (South, 0.49 ahead of East), a valid PNG, inputs unchanged | 15 and 18 | 2.4 and 3.7 | 100k / 4.0k and 138k / 6.8k | both runs: all checks passed at the first `run_checks`; the chart is correct and readable |
+| video: a 3 s 1280x720 30 fps H.264 title card, white text on dark blue, fading in from black | `title.mp4` | codec, size and frame rate, duration (`ffprobe`); frames at 0.05 s and 2 s: a fade from black, text present, blue background | 11 and 16 | 1.6 and 2.0 | 77k / 2.6k and 124k / 2.7k | both runs: all checks passed at the first `run_checks`; the frame looks right |
 
 What worked: both runs followed their lesson step by step. The data run tried `import pandas, matplotlib`, made a
 venv under `/tmp` and installed matplotlib (8 s), wrote the analysis as a script kept next to the outputs, and looked
 at the chart with `view_image`; the video run found a font with `fc-list`, made the video with one ffmpeg command
 (drawtext and fade), checked it with `ffprobe` and looked at a frame before `finish`. No slow step, no stall, no
-foreman note, about 5 s per step.
+foreman note, about 5-7 s per step. Each task ran twice: first with a runner that still carried the deleted
+`general.md` lesson (two lines about version bumps; a stale `build/` directory, see the roadmap's field notes), then
+with a clean runner. The second data run also recomputed the totals a second way with `awk`, as its lesson asks, and
+spent 3 steps on the machine's locale (decimal commas in `awk` output) before `LC_ALL=C`. The second video run looked
+at its two frames five times in a row (2 s, start, 2 s, start, 2 s): Hank keeps only the latest image in the
+conversation, and an image arrives as a user message, which also drops the model's reasoning about the previous one,
+so it could not compare them (roadmap field note).
 
 Limits, honestly: both tasks are small and close to the lessons' own examples (the video lesson's sample command is
-nearly this task), the lessons and the checks come from the same foreman, and each task ran once. So this shows that
+nearly this task), the lessons and the checks come from the same foreman, and each task ran twice. So this shows that
 the plumbing works (topics, outputs, objective checks, `view_image`) and that a 3-bit model follows a domain lesson;
 it does not show open-ended media or analysis work. One liberty: the chart's axis says "USD", a unit the data does not
 give (the data lesson now says to use only the units given). In a plain folder the first message has no file list
