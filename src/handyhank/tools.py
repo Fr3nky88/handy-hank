@@ -118,28 +118,22 @@ class Toolbox:
             with contextlib.suppress(Exception):
                 self.kill_process(n)
 
-    def image_message(self, path):
-        if path.startswith("/tmp/"):  # /tmp in the sandbox = run tmp
-            path = os.path.join(self.run.tmp, path[5:])
-        p = self.path(path)
-        self.check_read(p)
-        data, mime = Path(p).read_bytes(), "image/png" if p.lower().endswith(".png") else "image/jpeg"
-        with contextlib.suppress(Exception):
-            from PIL import Image
-
-            im = Image.open(io.BytesIO(data)).convert("RGB")
-            im.thumbnail((1280, 1600))
-            buf = io.BytesIO()
-            im.save(buf, "JPEG", quality=85)
-            data, mime = buf.getvalue(), "image/jpeg"
+    def image_message(self, paths):
+        """A user message with the images side by side in one picture (only the first one without Pillow)."""
+        # /tmp in the sandbox is the run's tmp
+        files = [self.path(os.path.join(self.run.tmp, p[5:]) if p.startswith("/tmp/") else p) for p in paths]
+        for f in files:
+            self.check_read(f)
+        text = "Image requested with view_image: " + ", ".join(paths)
+        try:
+            data, mime = contact_sheet(files), "image/jpeg"
+            text += " (side by side, left to right)" if len(paths) > 1 else ""
+        except ImportError:  # no Pillow: the first image as it is
+            data, mime = Path(files[0]).read_bytes(), "image/png" if files[0].lower().endswith(".png") else "image/jpeg"
+            text += f" (Pillow is not installed: only {paths[0]} is shown)" if len(paths) > 1 else ""
         url = f"data:{mime};base64," + base64.b64encode(data).decode()
-        return {
-            "role": "user",
-            "content": [
-                {"type": "text", "text": f"Image requested with view_image: {path}"},
-                {"type": "image_url", "image_url": {"url": url}},
-            ],
-        }
+        content = [{"type": "text", "text": text}, {"type": "image_url", "image_url": {"url": url}}]
+        return {"role": "user", "content": content}
 
     # --- terminal in the sandbox (bubblewrap): read-only except project, run tmp and package caches; no credentials
     @tool
@@ -420,6 +414,22 @@ def folder_files(wt, since=0.0):
             with contextlib.suppress(OSError):  # a file removed meanwhile
                 if os.lstat(path).st_mtime > since:
                     yield os.path.relpath(path, wt)
+
+
+def contact_sheet(files, gap=10):
+    """The images side by side on one row, as JPEG bytes, scaled down to at most 1280x1600 (needs Pillow)."""
+    from PIL import Image
+
+    ims = [Image.open(f).convert("RGB") for f in files]
+    sheet = Image.new("RGB", (sum(i.width for i in ims) + gap * (len(ims) - 1), max(i.height for i in ims)), "white")
+    x = 0
+    for im in ims:
+        sheet.paste(im, (x, 0))
+        x += im.width + gap
+    sheet.thumbnail((1280, 1600))
+    buf = io.BytesIO()
+    sheet.save(buf, "JPEG", quality=85)
+    return buf.getvalue()
 
 
 def run_checks(spec, wt, k=0):

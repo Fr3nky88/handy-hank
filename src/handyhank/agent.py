@@ -168,9 +168,14 @@ class Agent:
         return "plan updated"
 
     @tool
-    def view_image(self, path: Annotated[str, "path of a png/jpg, e.g. a screenshot taken with browser"]) -> str:
-        """Look at an image. It arrives in the next message."""
-        self.images.append(self.box.image_message(path))
+    def view_image(
+        self,
+        path: Annotated[str, "path of a png/jpg, e.g. a screenshot taken with browser"],
+        more_paths: Annotated[list[str] | None, "other images to compare with it, shown side by side"] = None,
+    ) -> str:
+        """Look at an image, or compare several side by side in one picture. It arrives in the next message."""
+        more = [more_paths] if isinstance(more_paths, str) else more_paths or []
+        self.images.append(self.box.image_message([path, *more]))
         return "OK: image attached in the next message"
 
     @tool
