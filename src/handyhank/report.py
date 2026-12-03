@@ -2,19 +2,30 @@
 
 import subprocess
 import time
+from itertools import islice
 from pathlib import Path
 
-from .tools import output_sizes
+from .tools import folder_files, output_sizes
+
+
+def changed_files(st):
+    """The run's changed files: git's diff and new files; in a plain folder, the files modified since the start."""
+    wt = st["wt"]
+
+    def git(*c):
+        return subprocess.run(["git", *c], cwd=wt, capture_output=True, text=True)
+
+    new = git("ls-files", "--others", "--exclude-standard")
+    if new.returncode:  # not a git repository
+        files = list(islice(folder_files(wt, st["started"]), 30))
+        return ["created or modified: " + ", ".join(files) if files else "(no changed files)"]
+    stat = git("diff", "--stat", st["base_commit"]).stdout if st.get("base_commit") else ""
+    new_files = ["new files: " + ", ".join(new.stdout.split()[:30])] if new.stdout.strip() else []
+    return [stat.strip() or "(no tracked changes)", *new_files]
 
 
 def report(run, st):
     wt = st["wt"]
-
-    def git(*c):
-        return subprocess.run(["git", *c], cwd=wt, capture_output=True, text=True).stdout
-
-    stat = git("diff", "--stat", st.get("base_commit", "HEAD")) if st.get("base_commit") else ""
-    untracked = git("ls-files", "--others", "--exclude-standard")
     tk = st["tokens"]
     steps_line = (
         f"steps: {st['step']} | segment {st['segment']} | minutes: {round((time.time() - st['started']) / 60, 1)}"
@@ -37,9 +48,7 @@ def report(run, st):
     if outputs := output_sizes(st["spec"], wt):
         lines += ["", "## Outputs"]
         lines += [f"- {p} (missing)" if n is None else f"- {p} ({n} bytes)" for p, n in outputs.items()]
-    lines += ["", "## Changed files", stat.strip() or "(no tracked changes)"]
-    if untracked.strip():
-        lines.append("new files: " + ", ".join(untracked.split()[:30]))
+    lines += ["", "## Changed files", *changed_files(st)]
     if st["status"] == "needs_input":
         kind = {
             "question": "QUESTION FOR THE FOREMAN",

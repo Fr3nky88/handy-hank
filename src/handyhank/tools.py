@@ -35,7 +35,7 @@ HANK_ONLY_ENV = ("PYTHONPATH", "PYTHONHOME")  # Hank's own interpreter settings 
 
 def task_env(extra=None):
     env = {k: v for k, v in os.environ.items() if k not in HANK_ONLY_ENV}
-    return dict(env, CI="true", NG_CLI_ANALYTICS="false", **(extra or {}))
+    return {**env, "CI": "true", "NG_CLI_ANALYTICS": "false", "LC_NUMERIC": "C", **(extra or {})}
 
 
 def find_playwright():
@@ -409,6 +409,17 @@ def output_sizes(spec, wt):
     """The spec's outputs (paths relative to the project) and their sizes in bytes; None for a missing file."""
     paths = {p: Path(wt, p) for p in spec.get("outputs", [])}
     return {p: f.stat().st_size if f.is_file() else None for p, f in paths.items()}
+
+
+def folder_files(wt, since=0.0):
+    """The folder's files (relative paths) modified after `since`, skipping hidden dirs, node_modules, __pycache__."""
+    for root, dirs, names in os.walk(wt):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__"))
+        for name in sorted(names):
+            path = os.path.join(root, name)
+            with contextlib.suppress(OSError):  # a file removed meanwhile
+                if os.lstat(path).st_mtime > since:
+                    yield os.path.relpath(path, wt)
 
 
 def run_checks(spec, wt, k=0):

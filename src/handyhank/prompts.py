@@ -3,10 +3,11 @@
 import contextlib
 import os
 import subprocess
+from itertools import islice
 from pathlib import Path
 
 from .config import CFG, PKG_DIR, USER_LESSONS_DIR
-from .tools import step_checks
+from .tools import folder_files, step_checks
 from .util import cut
 
 PKG_LESSONS = PKG_DIR / "lessons"
@@ -65,7 +66,8 @@ def bullets(title, items):
 
 
 def first_message(spec, wt, done=()):
-    files = subprocess.run(["git", "ls-files"], cwd=wt, capture_output=True, text=True).stdout
+    r = subprocess.run(["git", "ls-files"], cwd=wt, capture_output=True, text=True)
+    files, source = (r.stdout, "git") if r.returncode == 0 else ("\n".join(islice(folder_files(wt), 1000)), "folder")
     files = "\n".join(f for f in files.splitlines() if not f.startswith(("node_modules/", ".mvn/")))
     msg = "TASK: " + spec.get("title", "") + "\n\n" + spec["goal"].strip()
     steps, k = spec.get("steps") or [], len(done)
@@ -84,4 +86,4 @@ def first_message(spec, wt, done=()):
             msg += f"\n\n--- {rel} ---\n" + cut(Path(wt, rel).read_text(encoding="utf-8", errors="replace"), 15000)
     method = "\n".join(text for t in spec.get("topics", []) if t.startswith("profile-") and (text := lesson(t)))
     msg += f"\n\nHOW TO WORK:\n{method}" if method else ""  # followed better here than in the system prompt
-    return msg + ("\n\nPROJECT FILES (git):\n" + cut(files, 6000) if files.strip() else "")
+    return msg + (f"\n\nPROJECT FILES ({source}):\n" + cut(files, 6000) if files.strip() else "")
