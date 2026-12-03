@@ -7,6 +7,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+import yaml
+
 RUN_PY = Path(__file__).resolve().parents[1] / "bench" / "run.py"
 
 # `run SPEC` writes the goal's last word into out.txt, `stats --json ID` prints a row; every call is logged
@@ -111,3 +114,20 @@ def test_a_task_whose_setup_exits_77_is_skipped_with_its_message(tmp_path):
     assert "skip: this task needs frobnicate" in r.stdout + r.stderr
     assert [c["spec"]["title"] for c in calls(tmp_path) if c["args"][0] == "run"] == ["good"]
     assert [row["task"] for row in results(b)] == ["good"]
+
+
+TASKS = sorted(p for p in RUN_PY.parent.iterdir() if (p / "spec.yml").exists())
+
+
+@pytest.mark.parametrize("task", TASKS, ids=lambda p: p.name)
+def test_each_real_task_has_a_spec_for_the_runner_and_a_check_that_fails_on_its_untouched_setup(tmp_path, task):
+    spec = yaml.safe_load((task / "spec.yml").read_text())
+    assert spec["title"] == f"bench {task.name}" and "repo" not in spec  # the runner adds repo:
+    assert any("{task}/check.sh" in c["cmd"] for c in spec["checks"])
+    setup = subprocess.run(["bash", str(task / "setup.sh"), str(tmp_path / "w")], capture_output=True, text=True)
+    if setup.returncode == 77:  # a tool the task needs is missing on this machine
+        pytest.skip(setup.stdout.strip())
+    assert setup.returncode == 0, setup.stdout + setup.stderr
+    check = subprocess.run(["bash", str(task / "check.sh")], cwd=tmp_path / "w", capture_output=True, text=True)
+    assert check.returncode != 0
+    assert any(line.startswith("FAIL") for line in (check.stdout + check.stderr).splitlines())

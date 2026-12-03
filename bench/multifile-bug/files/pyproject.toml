@@ -1,0 +1,5 @@
+[project]
+name = "boxoffice"
+version = "1.4.0"
+description = "Ticket prices and opening days of a small theatre"
+requires-python = ">=3.10"

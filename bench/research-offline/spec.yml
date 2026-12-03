@@ -1,0 +1,18 @@
+title: bench research-offline
+topics: [research]
+outputs: [answer.md]
+goal: |
+  The folder pages/ holds saved web pages about the car ferry between Port Ellery and Tarn Island. They are local
+  copies: everything needed is in them, and no network is needed. Some pages are old, unofficial or wrong.
+  Answer these questions in answer.md, as of 1 December 2026:
+  1. What does a return trip cost, bought at the ticket office, for two adults and one child aged 9 travelling with
+     one car? Give the total in euros.
+  2. How long does the crossing take?
+  3. What time is the first departure from Port Ellery on a Sunday in December 2026?
+  4. Which ship runs the crossing?
+  Cite the pages each answer comes from by file name (for example pages/contact.html), in the same paragraph or
+  list item as the answer. Where the pages disagree, use the most recent official information, and say which pages
+  you did not trust and why.
+checks:
+  - name: bench
+    cmd: bash {task}/check.sh

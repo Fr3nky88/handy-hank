@@ -1,0 +1,17 @@
+title: bench refactor
+goal: |
+  The package ledger/ reads bank, card and PayPal statements and prints monthly totals. Make two refactors that do
+  not change its behavior:
+  1. bank.py, card.py and paypal.py each have their own copy of the code that parses an amount and a date. Move it
+     into a new module ledger/parsing.py, as `parse_amount(text)` (cents, an int) and `parse_date(text)` (an ISO date
+     text), and make the three modules use it; their own copies go away. Every input must give the same result, or
+     the same ValueError with the same message, as before.
+  2. report.py keeps the currency symbol and the decimal mark in the module-level dict SETTINGS, set by configure().
+     Remove SETTINGS and configure(): `report(transactions, currency="$", decimal=".")` takes them as parameters and
+     passes them on to the functions that need them. The command line (python3 -m ledger) keeps its options and
+     its output.
+  Do not change tests/test_importers.py; update tests/test_report.py to the new API. Run the tests with:
+  python3 -m unittest -q
+checks:
+  - name: bench
+    cmd: bash {task}/check.sh

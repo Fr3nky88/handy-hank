@@ -1,0 +1,54 @@
+title: bench long-chain
+goal: |
+  Write logtool.py, a module that summarizes a web server's access log in the Common Log Format, with unittest tests
+  of each function in tests/test_logtool.py. Use only the standard library. Run the tests with: python3 -m unittest -q
+  A log line looks like this (sample.log has more):
+  203.0.113.7 - - [10/Oct/2026:13:55:36 +0200] "GET /index.html?lang=en HTTP/1.1" 200 2326
+steps:
+  - goal: |
+      1. parse_line(line) returns a dict with the keys ip, time, method, path, status and size: time in UTC, written
+         like "2026-10-10T11:55:36Z"; path as written, with its query; status and size as ints (size 0 when the log
+         has "-"). A line that is not in the format raises ValueError.
+      2. read_log(text) returns (entries, bad): the parsed lines in order, and the line numbers (counted from 1) of
+         the lines that do not parse. Blank lines are skipped and are not bad.
+      Tests of both in tests/test_logtool.py.
+    checks:
+      - name: step 1
+        cmd: bash {task}/check.sh 1
+  - goal: |
+      3. status_counts(entries) returns {"2xx": n, "3xx": n, "4xx": n, "5xx": n}, with all four keys always; a status
+         outside 200-599 is not counted.
+      4. top_paths(entries, n=3) returns the n most requested paths as [(path, count), ...], by count from high to
+         low and, at equal counts, by path in alphabetical order. The query is not part of the path: /a?x=1 and /a are
+         the same path.
+      Tests of both.
+    checks:
+      - name: step 2
+        cmd: bash {task}/check.sh 2
+  - goal: |
+      5. requests_per_hour(entries) returns {"2026-10-10T11": n, ...}: the number of requests in each UTC hour that
+         has any, with the keys in time order.
+      6. report(text) returns a Markdown summary of a log text, exactly in this form (for sample.log), ending with a
+         newline:
+         # Access log summary
+
+         - Requests: 7
+         - Bad lines: 1 (line 5)
+         - Status: 2xx 3, 3xx 2, 4xx 1, 5xx 1
+
+         ## Top paths
+
+         1. /index.html (2)
+         2. /about (1)
+         3. /favicon.ico (1)
+
+         ## Requests per hour (UTC)
+
+         - 2026-10-10 11:00: 4
+         - 2026-10-10 12:00: 3
+         With several bad lines: "- Bad lines: 2 (lines 5, 9)"; with none: "- Bad lines: 0". At most three top
+         paths; a section with nothing to list has the line "(none)" instead.
+      Tests of both.
+checks:
+  - name: bench
+    cmd: bash {task}/check.sh

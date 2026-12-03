@@ -1,0 +1,9 @@
+203.0.113.7 - - [10/Oct/2026:13:55:36 +0200] "GET /index.html?lang=en HTTP/1.1" 200 2326
+203.0.113.7 - - [10/Oct/2026:13:55:37 +0200] "GET /style.css HTTP/1.1" 200 812
+198.51.100.2 - - [10/Oct/2026:12:01:00 +0100] "GET /about HTTP/1.1" 304 -
+198.51.100.2 - - [10/Oct/2026:12:01:02 +0100] "GET /favicon.ico HTTP/1.1" 404 209
+this line is not in the log format
+192.0.2.44 - alice [10/Oct/2026:12:30:10 +0000] "POST /login HTTP/1.1" 302 0
+192.0.2.44 - alice [10/Oct/2026:12:30:11 +0000] "GET /index.html HTTP/1.1" 200 2326
+
+192.0.2.44 - alice [10/Oct/2026:12:59:59 +0000] "POST /upload HTTP/1.1" 500 12

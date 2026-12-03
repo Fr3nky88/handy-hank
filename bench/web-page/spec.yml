@@ -1,0 +1,22 @@
+title: bench web-page
+topics: [web]
+outputs: [index.html]
+goal: |
+  Make a to-do list as a static web page: index.html, with its CSS and JavaScript in the page or in files next to
+  it. No framework and no network (no CDN, no web fonts). It must work when opened as a file
+  (file:///.../index.html).
+  - A text field with the id `new-todo`: pressing Enter in it adds its text, trimmed, as a new item at the end of the
+    list, and empties the field. A blank text adds nothing.
+  - The list is a `ul` with the id `todo-list`. Each item is an `li` with a checkbox with the class `toggle`, its
+    text in a `span` with the class `title` (shown as plain text, never as HTML), and a button with the class
+    `delete`. The `li` of a done item has the class `done`.
+  - Clicking the checkbox marks the item done or not done again; clicking its delete button removes it.
+  - An element with the id `count` shows how many items are not done: `0 items left`, `1 item left`,
+    `2 items left`, and so on.
+  - The list is kept in localStorage under the key `todos`: a JSON array of objects
+    {"title": "...", "done": false} in the order of the list, saved after every change and loaded when the page
+    opens, so a reload keeps it.
+  - No errors in the browser console.
+checks:
+  - name: bench
+    cmd: bash {task}/check.sh

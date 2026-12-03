@@ -1,0 +1,8 @@
+title: bench multifile-bug
+goal: |
+  A test in tests/test_booking.py fails: a booking for a Sunday show is priced as a weekday show. Find the cause in
+  the package boxoffice/ and fix it where it is, so that every part of the package that depends on it is right too.
+  The rules are in README.md. Do not change the tests. Run them with: python3 -m unittest -q
+checks:
+  - name: bench
+    cmd: bash {task}/check.sh
