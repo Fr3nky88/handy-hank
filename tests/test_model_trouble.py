@@ -117,3 +117,13 @@ def test_a_write_outside_the_work_folders_names_the_spec_not_the_environment(tmp
     cause = next(x for x in st["question"].splitlines() if x.startswith("LIKELY CAUSE:"))
     assert "spec" in cause and "outside" in cause
     assert end(tmp_path)["cause"] == "spec"
+
+
+def test_a_run_resumed_after_a_pause_ends_without_the_old_cause(tmp_path, fake, spec):
+    script, _, _, url = fake
+    script += [CUT, CUT, WRITE, FINISH]
+    run(tmp_path, url, spec)
+    assert end(tmp_path)["cause"] == "model"
+    r = hank(tmp_path, url, "resume", run_id(tmp_path), "Go on.", config={"url": url, "model": "fake", **CONFIG})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert end(tmp_path)["status"] == "done" and end(tmp_path)["cause"] is None

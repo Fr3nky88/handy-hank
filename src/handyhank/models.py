@@ -59,7 +59,7 @@ def limits(m, spec):
     return {k: spec.get(k, v) for k, v in PROFILES[m["profile"]].items()}
 
 
-ASSUMED = set()  # urls whose context size had to be assumed
+ASSUMED = set()  # (url, model) pairs whose context size had to be assumed
 
 
 @functools.cache
@@ -78,7 +78,7 @@ def context_window(url, model, configured=None):
             return int(json.load(r)["default_generation_settings"]["n_ctx"])
     except Exception:
         pass
-    ASSUMED.add(url)
+    ASSUMED.add((url, model))
     return 32_768
 
 

@@ -73,6 +73,7 @@ def answer_pause(st: dict, answer: str) -> None:
     else:
         st["messages"].append({"role": "user", "content": head + answer})
     st.pop("question", None)
+    st.pop("cause", None)  # the cause belongs to the pause that ends here
     st.update(status="running", since_progress=0, ring=[], cuts=0)  # a resume starts the cut counter again
 
 
@@ -314,22 +315,13 @@ class Agent:
             self.st["ring"] = []  # stall detection looks at the steps since the last foreman message
         return False
 
-    def compact_for_request(self) -> None:
-        """Compact near 90% of the context window before a request."""
-        st, msgs = self.st, self.st["messages"]
-        m = self.model
-        budget = context_window(m["url"], m["model"], m["context_tokens"]) - reply_room(m)  # compact near 90% of it
-        compact(msgs, int(budget * 0.9 / st.get("tokens_per_char", TOKENS_PER_CHAR)))
-
     def request_reply(self, msgs):
-        """Make the model request; bookkeep usage and emit reply/slow events. Returns (choice, t0)."""
+        """Ask the model for its next reply and record the tokens and the reply event. Returns (choice, start time)."""
         st = self.st
         chars, t0 = size(msgs), time.time()
-        room = (
-            reply_room(self.model)
-            if st["cuts"] == 0
-            else min(max(reply_room(self.model) // 4, 1024), reply_room(self.model))
-        )
+        room = reply_room(self.model)
+        if st["cuts"]:  # after a cut, a quarter of the room: a cut that leads nowhere costs less
+            room = min(max(room // 4, 1024), room)
         reply = llm(self.model, msgs, self.schemas, room=room)
         usage = reply.get("usage") or {}
         if usage.get("prompt_tokens"):
@@ -352,8 +344,8 @@ class Agent:
             self.run.event("anomaly", what="slow", detail=f"{secs} s")
         return choice, t0
 
-    def handle_reply(self, msgs, choice, calls) -> bool:
-        """Cut/no-tool bookkeeping and the assistant message; True when the turn must end here."""
+    def take_reply(self, msgs, choice, calls) -> bool:
+        """Add the reply to the conversation and count cut replies; False when it has no tool call to run."""
         st = self.st
         message = choice["message"]
         cut = choice.get("finish_reason") == "length" and not calls
@@ -381,11 +373,11 @@ class Agent:
             self.run.log(f"[no tool {st['no_tool']}] {(message.get('content') or '')[:200]!r}")
             msgs.append({"role": "user", "content": CUT if cut else NO_TOOL})
             self.run.event("anomaly", what="cut" if cut else "no_tool")
-            return True
-        return False
+            return False
+        return True
 
     def run_calls(self, msgs, calls, t0) -> bool:
-        """Run each tool call; False when the turn must end (status not running)."""
+        """Run the reply's tool calls; False when one of them ended or paused the run."""
         st = self.st
         for i, call in enumerate(calls):
             st["step"] += 1
@@ -433,24 +425,18 @@ class Agent:
             )
         return True
 
-    def append_images(self, msgs) -> None:
-        """Append pending images to the conversation and clear them."""
-        msgs.extend(self.images)
-        self.images.clear()
-
     def turn(self) -> None:
         """One model request and the tool calls it asks for."""
         if self.read_inbox():
             return
-        msgs = self.st["messages"]
-        self.compact_for_request()
+        st, msgs, m = self.st, self.st["messages"], self.model
+        budget = context_window(m["url"], m["model"], m["context_tokens"]) - reply_room(m)  # compact near 90% of it
+        compact(msgs, int(budget * 0.9 / st.get("tokens_per_char", TOKENS_PER_CHAR)))
         choice, t0 = self.request_reply(msgs)
         calls = choice["message"].get("tool_calls") or []
-        if self.handle_reply(msgs, choice, calls):
-            return
-        if not self.run_calls(msgs, calls, t0):
-            return
-        self.append_images(msgs)
+        if self.take_reply(msgs, choice, calls) and self.run_calls(msgs, calls, t0):
+            msgs.extend(self.images)  # images from view_image go after the tool results
+            self.images.clear()
 
     def pause(self, kind: str, question: str) -> None:
         """Pause for the foreman; diagnose first for model/stall/budget kinds."""
@@ -520,8 +506,8 @@ class Agent:
                     self.run.save(st)  # a budget extension (or pause) is visible at once
                     continue
                 self.turn()
-                if self.model["url"] in ASSUMED and not st.get("context_warned"):
-                    detail = "unknown size; assuming 32768 tokens — set context_tokens in the model config"
+                if (self.model["url"], self.model["model"]) in ASSUMED and not st.get("context_warned"):
+                    detail = "the server does not report the context size; assuming 32768 tokens: set context_tokens"
                     self.run.event("anomaly", what="context", detail=detail)
                     st["context_warned"] = True
                 self.check_stall()
