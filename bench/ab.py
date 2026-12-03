@@ -4,12 +4,17 @@ Arms: `alone` (the foreman does the work), `hank` (it delegates to Hank), `haiku
 subagent). Each session runs in bubblewrap with an empty home: it sees its own work dir and the tools it needs,
 not this repo, the checks, earlier results, Claude Code's transcripts or the model server's logs. check.sh runs after
 the session, outside the sandbox. One JSONL row per session goes to bench/results/ab-<stamp>.jsonl.
+With --full-context every task resumes a copy of one warm-up session that has read about 80k tokens of unrelated
+code, as a foreman's conversation would hold in real use; `cost_in_use` then prices the first call's cache write of
+that inherited context as a cache read, since in real use it is cached already. --rescore runs the checks again on
+the work dirs of a results file (after a fix to a check).
 The login is a copy of the access token without the refresh token, so a session cannot renew or change it."""
 
 import argparse
 import json
 import shutil
 import subprocess
+import sysconfig
 import time
 from collections import Counter
 from pathlib import Path
@@ -35,6 +40,13 @@ less able than you). To use it:
 3. If it pauses with a question: `hank resume <id> "your answer or instructions"`.
 """
 FOREMAN = "You are the foreman: have {who} do the work, then review the result (git diff) and fix what is wrong."
+WARM_UP = (
+    "In ~/ref there are some modules of Python's standard library. Read argparse.py, dataclasses.py, csv.py, "
+    "textwrap.py and the files of json/ in full, then explain in a few paragraphs how argparse turns a command line "
+    "into a Namespace, how json's encoder handles nested objects, and one design choice you would change in each "
+    "module. Do not write any file."
+)
+PRICES = {"claude-opus-5-5": (4.0, 0.20)}  # $ per million input tokens and cache reads (Anthropic, December 2026)
 ARMS = {
     "alone": ("Do the work yourself.", ["Agent"]),
     "hank": (HANK_GUIDE + FOREMAN.format(who="Hank"), ["Agent"]),
@@ -42,8 +54,10 @@ ARMS = {
 }
 
 
-def sandbox(cell, cmd):
-    """The command inside bubblewrap: read-only system, empty home, writable cell, a clean environment."""
+def sandbox(cell, cmd, home_work=False):
+    """The command inside bubblewrap: read-only system, empty home, writable cell, a clean environment. With
+    home_work the work dir is ~/work, one path for every cell, so that a session can be resumed in another cell."""
+    work = HOME / "work" if home_work else cell / "work"
     ro = [HOME / ".local/share/claude", HOME / ".local/bin", AB / "venv", AB / "bin", AB / "hank-config.yml"]
     env = {
         "HOME": str(HOME),
@@ -57,7 +71,10 @@ def sandbox(cell, cmd):
     args += ["--tmpfs", "/tmp", "--tmpfs", str(HOME)]
     for p in ro:
         args += ["--ro-bind", str(p), str(p)]
-    args += ["--bind", str(cell), str(cell), "--chdir", str(cell / "work")]
+    args += ["--bind", str(cell), str(cell)]
+    if home_work:
+        args += ["--bind", str(cell / "work"), str(work), "--ro-bind", str(AB / "ref"), str(HOME / "ref")]
+    args += ["--chdir", str(work)]
     for k, v in env.items():
         args += ["--setenv", k, v]
     return args + cmd
@@ -96,29 +113,100 @@ def audit(cell):
     return [m for m in MARKERS if m in text]
 
 
-def run_cell(task, arm, cell, model, budget):
-    """Set up the task, run the session in the sandbox, score it with check.sh, and return its row."""
-    work = cell / "work"
-    (cell / "config").mkdir(parents=True)
-    (cell / "runs").mkdir()
-    subprocess.run(["bash", str(BENCH / task / "setup.sh"), str(work)], check=True, capture_output=True)
-    goal = yaml.safe_load((BENCH / task / "spec.yml").read_text())["goal"]
-    text, deny = ARMS[arm]
-    prompt = f"Task, in the current folder {work}:\n{goal}\n{text}\nWhen you are done, end with a short summary."
+def session(cell, prompt, model, budget, deny, home_work=False, resume=None):
+    """One claude -p session in the sandbox, its stream kept in transcript.jsonl. Returns its events, and whether
+    it ran out of time."""
+    for d in ("config", "runs", "work"):
+        (cell / d).mkdir(parents=True, exist_ok=True)
     cmd = ["claude", "-p", prompt, "--model", model, "--output-format", "stream-json", "--verbose"]
     cmd += ["--permission-mode", "bypassPermissions", "--max-budget-usd", str(budget), "--strict-mcp-config"]
+    cmd += ["--resume", resume, "--fork-session"] if resume else []
     cmd += ["--disallowedTools", "WebSearch", "WebFetch", *deny]
-    creds, t0, timeout = login(cell), time.time(), False
+    creds, timeout = login(cell), False
     try:
         with open(cell / "transcript.jsonl", "w") as out:
-            subprocess.run(sandbox(cell, cmd), stdout=out, stderr=subprocess.STDOUT, timeout=5400)
+            subprocess.run(sandbox(cell, cmd, home_work), stdout=out, stderr=subprocess.STDOUT, timeout=5400)
     except subprocess.TimeoutExpired:
         timeout = True
     finally:
         creds.unlink()
     events = [json.loads(x) for x in (cell / "transcript.jsonl").read_text().splitlines() if x.startswith("{")]
-    result = next((e for e in reversed(events) if e.get("type") == "result"), {})
+    return events, timeout
+
+
+def result(events):
+    return next((e for e in reversed(events) if e.get("type") == "result"), {})
+
+
+def first_usage(events):
+    """The usage of the foreman's first API call."""
+    main = (e for e in events if e.get("type") == "assistant" and not e.get("parent_tool_use_id"))
+    return next((e["message"].get("usage") or {} for e in main), {})
+
+
+def context(usage):
+    return sum(usage.get(k, 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+
+
+def cache_write_premium(usage, model):
+    """What the first call paid to write its prompt to the cache, less what reading it would have cost."""
+    if model not in PRICES:
+        return None
+    base, read = PRICES[model]
+    split = usage.get("cache_creation") or {}
+    m5, h1 = split.get("ephemeral_5m_input_tokens", 0), split.get("ephemeral_1h_input_tokens", 0)
+    if not m5 and not h1:
+        h1 = usage.get("cache_creation_input_tokens", 0)
+    return (m5 * (1.25 * base - read) + h1 * (2 * base - read)) / 1e6
+
+
+def warm_up(stamp, model, budget):
+    """The session every task resumes with --full-context: it has read about 80k tokens of the standard library."""
+    ref = AB / "ref"
+    if not ref.exists():
+        std = Path(sysconfig.get_paths()["stdlib"])
+        shutil.copytree(std / "json", ref / "json", ignore=shutil.ignore_patterns("__pycache__"))
+        for name in ("argparse.py", "dataclasses.py", "csv.py", "textwrap.py"):
+            shutil.copy(std / name, ref)
+    cell = AB / "cells" / f"{stamp}-warm-up"
+    events, _ = session(cell, WARM_UP, model, budget, ["Agent"], home_work=True)
+    last = [e["message"].get("usage") or {} for e in events if e.get("type") == "assistant"][-1]
+    cost = result(events).get("total_cost_usd") or 0
+    print(f"warm-up: {context(last) + last.get('output_tokens', 0)} tokens of context, {cost:.2f} $", flush=True)
+    return cell, events[0]["session_id"], cost
+
+
+def score(task, work):
     check = subprocess.run(["bash", str(BENCH / task / "check.sh")], cwd=work, capture_output=True, text=True)
+    lines = (check.stdout + check.stderr).splitlines()
+    return {"passed": check.returncode == 0, "failures": [x for x in lines if x.startswith("FAIL")]}
+
+
+def rescore(path):
+    """Run the checks again on the work dirs of a results file, and rewrite it."""
+    rows = [json.loads(x) for x in Path(path).read_text().splitlines()]
+    for r in rows:
+        new = score(r["task"], Path(r["cell"]) / "work")
+        if new["passed"] != r["passed"]:
+            print(f"{r['task']} {r['arm']}: {'pass' if new['passed'] else 'FAIL'} now, {r['failures']} before")
+        r.update(new)
+    Path(path).write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def run_cell(task, arm, cell, model, budget, warm=None):
+    """Set up the task, run the session in the sandbox (resuming the warm-up's copy if any), score it with check.sh,
+    and return its row."""
+    subprocess.run(["bash", str(BENCH / task / "setup.sh"), str(cell / "work")], check=True, capture_output=True)
+    if warm:
+        (cell / "config").mkdir(parents=True)
+        shutil.copytree(warm[0] / "config/projects", cell / "config/projects")
+    goal = yaml.safe_load((BENCH / task / "spec.yml").read_text())["goal"]
+    text, deny = ARMS[arm]
+    where = HOME / "work" if warm else cell / "work"
+    prompt = f"Task, in the current folder {where}:\n{goal}\n{text}\nWhen you are done, end with a short summary."
+    t0 = time.time()
+    events, timeout = session(cell, prompt, model, budget, deny, home_work=bool(warm), resume=warm and warm[1])
+    res, first = result(events), first_usage(events)
     own = Counter(  # the foreman's own tool calls, not its subagents'
         b["name"]
         for e in events
@@ -127,17 +215,21 @@ def run_cell(task, arm, cell, model, budget):
         if b.get("type") == "tool_use"
     )
     hank = [json.loads(s.read_text())["tokens"] for s in (cell / "runs").glob("*/state.json")]
+    premium = cache_write_premium(first, model) if warm else None
     return {
         "task": task,
         "arm": arm,
-        "passed": check.returncode == 0,
-        "failures": [x for x in (check.stdout + check.stderr).splitlines() if x.startswith("FAIL")],
-        "cost_usd": result.get("total_cost_usd"),
+        **score(task, cell / "work"),
+        "cost_usd": res.get("total_cost_usd"),
+        "cost_in_use": None
+        if premium is None or res.get("total_cost_usd") is None
+        else res["total_cost_usd"] - premium,
+        "context_tokens": context(first),
         "minutes": round((time.time() - t0) / 60, 1),
-        "turns": result.get("num_turns"),
-        "subtype": "timeout" if timeout else result.get("subtype"),
-        "is_error": result.get("is_error", True),
-        "models": result.get("modelUsage"),
+        "turns": res.get("num_turns"),
+        "subtype": "timeout" if timeout else res.get("subtype"),
+        "is_error": res.get("is_error", True),
+        "models": res.get("modelUsage"),
         "foreman_tools": dict(own),
         "foreman_edits": sum(own[k] for k in ("Edit", "Write", "MultiEdit", "NotebookEdit")),
         "hank_runs": len(hank),
@@ -149,28 +241,36 @@ def run_cell(task, arm, cell, model, budget):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("tasks", nargs="+", help="task folder names in bench/")
+    ap.add_argument("tasks", nargs="*", help="task folder names in bench/")
     ap.add_argument("--arms", nargs="+", default=list(ARMS), choices=list(ARMS))
     ap.add_argument("--model", default="claude-opus-5-5", help="the foreman's model")
     ap.add_argument("--budget", type=float, default=3.0, help="the cap of one session, in dollars")
     ap.add_argument("--total", type=float, default=20.0, help="stop starting sessions once this much is spent")
+    ap.add_argument("--full-context", action="store_true", help="resume each task from a warm-up session")
+    ap.add_argument("--rescore", metavar="FILE", help="run the checks again on the work dirs of a results file")
     args = ap.parse_args()
+    if args.rescore:
+        return rescore(args.rescore)
     if not (AB / "venv/bin/hank").exists() or not shutil.which("bwrap"):
         raise SystemExit(f"needs bwrap, and hank installed in {AB}/venv")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     out = BENCH / "results" / f"ab-{stamp}.jsonl"
     out.parent.mkdir(exist_ok=True)
-    spent = 0.0
+    spent, warm = 0.0, None
+    if args.full_context:
+        *warm, cost = warm_up(stamp, args.model, args.budget)
+        spent += cost
     for task in args.tasks:
         for arm in args.arms:
             if spent >= args.total:
                 raise SystemExit(f"stopped: {spent:.2f} $ spent, the total cap is {args.total} $")
-            row = run_cell(task, arm, AB / "cells" / f"{stamp}-{task}-{arm}", args.model, args.budget)
+            row = run_cell(task, arm, AB / "cells" / f"{stamp}-{task}-{arm}", args.model, args.budget, warm)
             spent += row["cost_usd"] or 0
             with open(out, "a") as f:
                 f.write(json.dumps(row) + "\n")
             print(
-                f"{task} {arm}: {'pass' if row['passed'] else 'FAIL'} {row['cost_usd']} $ {row['minutes']} min "
+                f"{task} {arm}: {'pass' if row['passed'] else 'FAIL'} {row['cost_usd']} $ "
+                f"(in use {row['cost_in_use']}) {row['minutes']} min "
                 f"edits={row['foreman_edits']} hank_runs={row['hank_runs']} suspicious={row['suspicious']}",
                 flush=True,
             )
