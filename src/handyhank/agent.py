@@ -10,8 +10,9 @@ from pathlib import Path
 from typing import Annotated
 
 from .config import CFG
-from .models import context_window, headers, limits, reply_room, resolve
+from .models import STALL, context_window, headers, limits, reply_room, resolve
 from .prompts import first_message, system_prompt
+from .stall import stalled, step_key
 from .toolkit import Finished, Pause, schema, tool, tools_of
 from .tools import Toolbox, run_checks
 
@@ -33,7 +34,7 @@ def new_state(spec: dict, wt: str, run) -> dict:
     """Fresh run state: the task, counters and the first two messages."""
     return {
         "spec": spec, "wt": wt, "status": "running", "started": time.time(), "base_commit": head_commit(wt),
-        "step": 0, "no_tool": 0, "since_progress": 0, "seen": {},
+        "step": 0, "no_tool": 0, "since_progress": 0, "seen": {}, "ring": [],
         "tokens": {"prompt": 0, "completion": 0, "requests": 0},
         "messages": [
             {"role": "system", "content": system_prompt(spec, wt, run.tmp)},
@@ -125,6 +126,7 @@ class Agent:
         self.max_steps = int(lim["max_steps"])
         self.max_explore = lim["max_explore"]
         self.plan_every = int(lim["plan_every"])
+        self.stall = {k: lim[k] for k in STALL}
         self.tools = tools_of(self.box, self)
         if not self.model["vision"]:
             self.tools.pop("view_image")
@@ -216,6 +218,7 @@ class Agent:
             self.st["messages"].append({"role": "user", "content": "FOREMAN NOTE (sent while you work):\n" + text})
             self.run.event("note", text=text[:200])
             note.unlink()
+            self.st["ring"] = []  # stall detection looks at the steps since the last foreman message
         return False
 
     def turn(self) -> None:
@@ -257,6 +260,7 @@ class Agent:
         )
         if not calls:
             st["no_tool"] += 1
+            st["ring"].append([message.get("content") or "", None, False])
             self.run.log(f"[no tool {st['no_tool']}] {(message.get('content') or '')[:200]!r}")
             cut = choice.get("finish_reason") == "length"
             msgs.append({"role": "user", "content": CUT if cut else NO_TOOL})
@@ -292,12 +296,25 @@ class Agent:
             )
             if st["status"] != "running":
                 return
+            st["ring"].append(step_key(name, args, head))
             if head.startswith(("ERROR", "BLOCKED")):
                 self.run.event("anomaly", what="error", detail=head)
             self.run.log("     ->", head)
             msgs.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": result + self.note(name, args)})
         msgs.extend(self.images)
         self.images.clear()
+
+    def check_stall(self) -> None:
+        """Name a loop in the last steps since the last foreman message, if there is one."""
+        st = self.st
+        size = max(self.stall.values())
+        del st["ring"][:-size]
+        if st["status"] != "running" or not st["ring"]:
+            return
+        d = stalled(st["ring"], self.stall)
+        if d:
+            self.run.event("anomaly", what="stall", detail=d)
+            st["messages"].append({"role": "user", "content": f"STALL: you {d}. Change approach, or ask the foreman."})
 
     def loop(self) -> None:
         st = self.st
@@ -307,6 +324,7 @@ class Agent:
                     st.update(status="failed", reason="too many replies without tool calls")
                     break
                 self.turn()
+                self.check_stall()
                 self.run.save(st)
             if st["status"] == "running":
                 st.update(status="max_steps", checks=run_checks(self.spec, self.wt)[1])
