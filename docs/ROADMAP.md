@@ -19,15 +19,13 @@ in [EVIDENCE](EVIDENCE.md). This is what comes next, roughly in order.
      - only a local model;
      - no network except the model server;
      - the secrets' values masked in everything the foreman reads.
-   - A macOS backend (`sandbox-exec`).
-3. **Portability.**
-   - Windows through WSL, documented.
-   - Then native Windows with PowerShell.
-   - A CI matrix on Linux and macOS.
-4. **Integrations.**
-   - `hank mcp` for clients without a shell.
-   - A Claude Code plugin and a Gemini CLI extension.
-   - The skill installed with the `skills` CLI.
+3. **Portability.** macOS has its sandbox (`sandbox-exec`) and runs in CI; next:
+   - real runs on a Mac;
+   - Windows through WSL2, tested;
+   - then native Windows with PowerShell.
+4. **Integrations.** The plugin (Claude Code, Codex, Copilot), the Gemini CLI extension and `hank mcp` exist; next:
+   - real runs with each agent, beyond Claude Code;
+   - `hank cost` for Codex's session logs.
 5. **Code quality of small models.** Lesson lines, linter rules in the checks and a self-review of the diff. Each is
    measured on tasks it was not written for.
 6. **Speed.**
