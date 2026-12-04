@@ -46,6 +46,14 @@ WARM_UP = (
     "into a Namespace, how json's encoder handles nested objects, and one design choice you would change in each "
     "module. Do not write any file."
 )
+USAGE = (
+    "inputTokens",
+    "outputTokens",
+    "cacheReadInputTokens",
+    "cacheCreationInputTokens",
+    "webSearchRequests",
+    "costUSD",
+)
 PRICES = {"claude-opus-5-5": (4.0, 0.20)}  # $ per million input tokens and cache reads (Anthropic, December 2026)
 ARMS = {
     "alone": ("Do the work yourself.", ["Agent"]),
@@ -162,10 +170,10 @@ def cache_write_premium(usage, model):
 
 def warm_up(stamp, model, budget, cell=None):
     """The session every task resumes with --full-context: it has read about 80k tokens of the standard library.
-    An existing warm-up cell is used as it is. Returns the cell, the session id and the session's cost."""
+    An existing warm-up cell is used as it is. Returns the cell, the session id, its cost and its usage per model."""
     if cell:
         events = [json.loads(x) for x in (cell / "transcript.jsonl").read_text().splitlines() if x.startswith("{")]
-        return cell, events[0]["session_id"], result(events)["total_cost_usd"]
+        return cell, events[0]["session_id"], result(events)["total_cost_usd"], result(events)["modelUsage"]
     ref = AB / "ref"
     if not ref.exists():
         std = Path(sysconfig.get_paths()["stdlib"])
@@ -177,7 +185,14 @@ def warm_up(stamp, model, budget, cell=None):
     last = [e["message"].get("usage") or {} for e in events if e.get("type") == "assistant"][-1]
     cost = result(events).get("total_cost_usd") or 0
     print(f"warm-up: {context(last) + last.get('output_tokens', 0)} tokens of context, {cost:.2f} $", flush=True)
-    return cell, events[0]["session_id"], cost
+    return cell, events[0]["session_id"], cost, result(events).get("modelUsage") or {}
+
+
+def net(usage, inherited):
+    """A resumed session's usage per model, less the warm-up's, which it reports inside its own."""
+    return {
+        m: {k: v - inherited.get(m, {}).get(k, 0) if k in USAGE else v for k, v in u.items()} for m, u in usage.items()
+    }
 
 
 def score(task, work):
@@ -235,7 +250,7 @@ def run_cell(task, arm, cell, model, budget, warm=None):
         "turns": res.get("num_turns"),
         "subtype": "timeout" if timeout else res.get("subtype"),
         "is_error": res.get("is_error", True),
-        "models": res.get("modelUsage"),
+        "models": net(res.get("modelUsage") or {}, warm[3] if warm else {}),
         "foreman_tools": dict(own),
         "foreman_edits": sum(own[k] for k in ("Edit", "Write", "MultiEdit", "NotebookEdit")),
         "hank_runs": len(hank),
