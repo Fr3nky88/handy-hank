@@ -4,7 +4,7 @@ Your coding agent draws the plans. Hank does the work.
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
-![Platform: Linux](https://img.shields.io/badge/platform-linux-lightgrey)
+![Platforms: Linux, macOS](https://img.shields.io/badge/platform-linux%20%7C%20macos-lightgrey)
 ![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-blue)
 
 ## Contents
@@ -66,7 +66,8 @@ report on stdout -> foreman reviews -> hank verdict pass|fail
 
 ## Requirements
 
-- Linux with bubblewrap (`bwrap`), which runs the sandbox
+- Linux with bubblewrap (`bwrap`), or macOS (its `sandbox-exec` runs the sandbox; checked in CI only). On Windows, run
+  Hank inside WSL2 (not tested): see the FAQ.
 - Python 3.10 or newer
 - An OpenAI-compatible model server with a local model loaded — LM Studio, llama.cpp `llama-server`, Ollama, vLLM; API keys only via environment variables
 - Optional: Node + playwright-core for the browser tool; Pillow for image downscaling
@@ -120,7 +121,7 @@ The config file is `~/.config/handyhank/config.yml` (or `$HANDYHANK_CONFIG`); th
 |---|---|---|
 | `url` | Chat completions endpoint of the model server (package default: `http://localhost:1234/v1/chat/completions`) | `url: http://localhost:1234/v1/chat/completions` |
 | `model` | The model name sent to the server (default: `local-model`) | `model: local-model` |
-| `sandbox` | Run commands in the bubblewrap sandbox; set `false` only if you accept no isolation (default: `true`) | `sandbox: true` |
+| `sandbox` | Run commands in the sandbox (bubblewrap on Linux, sandbox-exec on macOS); set `false` only if you accept no isolation (default: `true`) | `sandbox: true` |
 | `vision` | Whether the worker can see images (default: `false`) | `vision: false` |
 | `language` | Language of the summaries and reports (default: `en`) | `language: en` |
 | `web_search` | How web search works: `foreman` (default; pauses for the foreman to search), `searxng` (needs `url`) or `brave` (needs `key_file`) | `web_search: {backend: foreman}` |
@@ -248,9 +249,9 @@ is done.
 
 ## Security
 
-The local model runs commands without a human approving each step, so the worst case must stay small: a mistake or a prompt injection can only touch the project. The sandbox (bubblewrap on Linux) applies this policy:
+The local model runs commands without a human approving each step, so the worst case must stay small: a mistake or a prompt injection can only touch the project. The sandbox (bubblewrap on Linux, sandbox-exec on macOS) applies this policy:
 
-- **Writable** — the project folder, the run's tmp (mounted as `/tmp`), package caches (`~/.npm`, `~/.m2`, `~/.cache`, `~/.gradle`, `~/.cargo/registry`) and any `writable_dirs` from the spec
+- **Writable** — the project folder, the run's tmp (mounted as `/tmp` on Linux; `$TMPDIR` on macOS, where `/tmp` is writable too), package caches (`~/.npm`, `~/.m2`, `~/.cache`, `~/.gradle`, `~/.cargo/registry`) and any `writable_dirs` from the spec
 - **Read-only** — everything else, your home included: the model can read your files
 - **Hidden** — credentials: `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/gh`, `.password-store` and `.local/share/keyrings` are masked, and `.git-credentials`, `.netrc`, `.claude/.credentials.json`, `.pgpass` and `.my.cnf` are bound to /dev/null
 - **Blocked** — writes to git (no checkout, stash or reset of anyone's work; `commit: true` commits outside the sandbox) and Docker, unless `allow_docker: true` (the docker socket is masked otherwise)
@@ -351,7 +352,7 @@ python3 bench/ab.py bugfix --arms alone hank     # the A/B: runs Claude Code wit
 ## Limitations
 
 From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
-- **Linux only** for now: the sandbox is bubblewrap.
+- **Linux and macOS.** macOS is checked in CI only, not in real runs; Windows only through WSL2, not tested.
 - **Small tasks do not pay.** Delegating them saved the foreman few output tokens or none and made it read more (see the A/B), and Hank is 5 to 8 times slower.
 - **Tuned on one model** (see "How Hank was tuned").
 - **What small models get wrong:** 3D geometry by hand (inkling reasoned to the reply limit without writing a file, 55 minutes over two runs), holistic refactors, edits through bash scripts with quoting problems, long reasoning when confused.
@@ -384,7 +385,9 @@ From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
 
 **What does Hank cost me in time?** It is the slowest arm: 5 to 8 times the foreman alone, 3 to 4 times the Haiku subagent (37.0 min vs 4.4 fresh; 25.5 vs 5.3 full).
 
-**Is it safe?** Commands run in bubblewrap: writes outside the project are refused, git is read-only and credential files are hidden. The model can still read the rest of your home and your environment variables, and the network is open; see "Security". The checks prove that the work passes them, not that it is good: review what you get.
+**Is it safe?** Commands run in a sandbox (bubblewrap on Linux, sandbox-exec on macOS): writes outside the project are refused, git is read-only and credential files are hidden. The model can still read the rest of your home and your environment variables, and the network is open; see "Security". The checks prove that the work passes them, not that it is good: review what you get.
+
+**Does it run on Windows?** Through WSL2, which is Linux: install Hank and bubblewrap inside it (`sudo apt install bubblewrap pipx`). A model server on the Windows side is reached from WSL at the host's address, or at `localhost` with WSL's mirrored networking. Not tested yet.
 
 ## Contributing
 
