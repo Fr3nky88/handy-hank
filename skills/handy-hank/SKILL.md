@@ -1,0 +1,65 @@
+---
+name: handy-hank
+description: Delegate work to Hank, a coding agent that runs a local LLM on this machine (free to run, slower and less able than you), then review what it did. Use it for work whose result is much longer than its description (a new module with its tests, a report, a script that makes data or media), for data that must stay on this machine, or when the user asks for the local model.
+---
+
+# Handy Hank
+
+Hank is your worker. You write a spec: the goal and the checks that prove it. Hank does the work with a local model,
+runs the checks itself, and prints a short report. You review the result.
+
+## When to delegate
+
+Measured on 9 tasks with Claude Opus 5.5 as the foreman and inkling-2-mini, a small local model, as Hank. Every
+result passed the same hidden checks, delegated or not (docs/EVIDENCE.md, "The A/B"):
+
+- **Delegate work whose result is much longer than its description.** On the largest task (a module of six functions
+  with its tests, about 300 lines) the foreman wrote half the output tokens and paid 7-19% less than doing it itself.
+- **Make small changes yourself.** For a fix of a few lines, the spec, the wait and the review cost more than the fix:
+  a small bug fix cost 27-49% more delegated. Over the 9 tasks, delegating cost 30% more from a fresh session and 3%
+  more deep in a long one.
+- **What you save is the code you do not write.** A spec that spells the code out costs what writing it does: on a
+  refactor whose spec described each function, the foreman's output fell only 4-11%.
+- **Hank is slower:** 5 to 8 times the foreman's own time on these tasks. Run it in the background and do something
+  else meanwhile, or delegate when time does not matter.
+- **Data that must not leave this machine:** Hank's model runs here, so the data need not pass through you. Describe
+  the task without reading or pasting the data.
+
+## How
+
+1. Write the spec in YAML, outside the work folder:
+
+   ```yaml
+   title: a short name
+   repo: /absolute/path/of/the/work/folder
+   goal: |
+     The result and the constraints: the files, what they must do, what must not change.
+   checks:            # each must exit 0; Hank runs them and cannot finish while one fails
+     - name: tests
+       cmd: python3 -m unittest -q
+     - name: lint     # when style matters: Hank's code passes the checks but has more style issues than yours
+       cmd: ruff check .
+   ```
+
+   Optional fields:
+   - `steps:` splits a long task into steps, each with its own `goal` and `checks`, done one at a time.
+   - `outputs:` lists files that must exist and not be empty.
+   - `context_files:` lists files to show Hank at the start.
+   - `topics:` picks lessons, such as `video`, `3d`, `data`, `docs` or `research`.
+   - `worktree: true` makes Hank work in a new git worktree and branch, which is safe for a real repository.
+   - `commit: true` commits when the task is done.
+
+   A value that contains `: ` must be quoted or written as a block (`|`).
+
+2. `hank run spec.yml` runs until Hank finishes or pauses, usually 1 to 15 minutes, then prints the report.
+   - Exit code 0: done.
+   - Exit code 3: paused for you. This happens on a question, at the end of the step budget, on a stall or on a
+     server error. The report says why and what you can do.
+   - `hank watch <id>` follows a run.
+3. If the run is paused, reply with `hank resume <id> "your answer or instructions"`.
+4. Review what the checks cannot see: read `git diff` for scope, files the task did not ask for, and behaviour.
+5. Record your review with `hank verdict <id> pass|fail "note"`. `hank stats --card` shows each model's record.
+6. When you correct something likely to recur, run `hank lesson <topic> "one fact"`.
+
+By default Hank works in a sandbox (bubblewrap) that hides your credentials, and it is told never to push, deploy or
+send data to services.

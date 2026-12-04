@@ -477,6 +477,166 @@ for all three models, which still called the tool (about 5x fewer tokens). "low"
 samples, and the template fields and `think` did nothing, even `enable_thinking` on a Qwen model. A model's `extra_body`
 in the config can carry the field today; whether it helps on real tasks is not measured yet.
 
+## The A/B: the paid foreman alone, with Hank, with a Haiku subagent (2026-12-03/04)
+
+The question: does handing work to Hank save the paid foreman anything, and against what? `bench/ab.py` runs Claude
+Code (`claude -p`, Opus 5.5) on the same task in three arms:
+- **alone:** Opus does the work itself, with no Agent tool;
+- **Hank:** Opus gets a short guide to the hank CLI and no Agent tool;
+- **Haiku:** Opus may delegate to a subagent (the Agent tool, model haiku).
+
+The task text is the same in every arm. The alone arm is told to do the work itself; the other two are told to
+have Hank or the subagent do it, then review the result and fix what is wrong. Web tools are off in every arm.
+
+The tasks are 9, each with hidden checks: the 8 of the bench (bugfix, feature, data, api-change, lint, video, refactor,
+3d-print) and long-chain, a module of six functions with their tests (about 300 lines, a staged spec). Hank ran
+inkling-2-mini at 64k on one RX 6800 XT. Each row records the Hank commit installed: `eaeddd7` for every Hank row in
+the tables.
+
+The models cannot cheat:
+- Each cell runs in bubblewrap with a clean environment, an empty home and a read-only system; only the cell is
+  writable.
+- The login is the access token alone, with no refresh token.
+- The checks run outside the sandbox, after the session.
+- Every tool input of the foreman, its subagents and Hank is searched for signs of a look at the checks, at other runs
+  or at git history. There were two hits, both the foreman's own check script in `/tmp/hankspec`. All 54 cells were
+  scored again with the checks, outside the sandbox, after the runs.
+
+Two settings:
+- **Fresh:** an empty conversation.
+- **Full context:** every cell resumes a fork of one warm-up session that read 129k tokens of standard-library source,
+  the context a long conversation carries. Each cell inherits it at a fixed path (`--resume --fork-session`).
+  - The warm-up's own cost is subtracted.
+  - `cost_in_use` prices the first call's write of that inherited context as a cache read, since in real use it is
+    cached already. Cells run one after another and share that prefix, so their raw cache writes depend on the order;
+    the cost in use does not.
+
+Costs are what Claude Code reports, at API list price. On a subscription they are API-equivalent and count against
+the plan's limits. How a plan weighs each kind of token is not public, so the raw tokens are below too.
+
+| setting | arm | passed | cost | Opus output tokens | Opus cache reads | cache writes | minutes |
+|---|---|---|---|---|---|---|---|
+| fresh | alone | 9/9 | $1.54 | 26,386 | 641k | 110k | 4.4 |
+| fresh | Hank | 9/9 | $1.99 (+30%) | 25,577 (-3%) | 1,258k | 154k | 37.0 |
+| fresh | Haiku | 9/9 | $1.88 (+22%) | 22,716 (-14%) | 1,064k | 144k | 8.9 |
+| full | alone | 9/9 | $2.68 | 33,057 | 6.70M | 85k | 5.3 |
+| full | Hank | 9/9 | $2.77 (+3%) | 28,466 (-14%) | 7.28M | 93k | 25.5 |
+| full | Haiku | 9/9 | $2.79 (+4%) | 27,195 (-18%) | 7.70M | 81k | 9.0 |
+
+The table's figures:
+- The full-context rows give the cost, reads and writes in use.
+- The Haiku arm's cost includes the subagent: $0.06 (60,710 and 54,525 Haiku output tokens).
+- Hank's tokens are local: 922k read and generated fresh, 685k in the full context.
+
+Per task, cost (full context: in use):
+
+| task | fresh alone | Hank | Haiku | full alone | Hank | Haiku |
+|---|---|---|---|---|---|---|
+| bugfix | 0.121 | 0.153 | 0.127 | 0.147 | 0.219 | 0.233 |
+| feature | 0.102 | 0.153 | 0.168 | 0.196 | 0.224 | 0.284 |
+| data | 0.180 | 0.238 | 0.195 | 0.453 | 0.322 | 0.220 |
+| api-change | 0.122 | 0.168 | 0.142 | 0.206 | 0.239 | 0.245 |
+| lint | 0.185 | 0.152 | 0.215 | 0.278 | 0.321 | 0.242 |
+| video | 0.108 | 0.344 | 0.253 | 0.310 | 0.223 | 0.298 |
+| refactor | 0.272 | 0.342 | 0.329 | 0.432 | 0.483 | 0.425 |
+| 3d-print | 0.181 | 0.227 | 0.210 | 0.262 | 0.370 | 0.312 |
+| long-chain | 0.264 | 0.216 | 0.240 | 0.397 | 0.369 | 0.533 |
+
+What it shows:
+- **On small tasks delegating does not save the foreman money.** Opus alone closes each of these tasks in under a
+  minute.
+  - Delegating to Hank cost 30% more from a fresh session and 3% more deep in a long one.
+  - Delegating to Haiku cost 22% and 4% more.
+  - The extra cost is the spec, the wait and the review. From a fresh session the Hank arm took 62 foreman turns
+    against 40; in the full context 57 against 56.
+- **It saves where the result is much longer than its description.** On long-chain the foreman's output fell from
+  6,084 to 3,062 tokens fresh and from 7,244 to 3,516 in the full context. The cost was 18.5% and 7.0% lower.
+- **A spec that spells the code out saves little.** The refactor specs described each function: the foreman's output
+  fell only 11% and 4%.
+- **Hank is the slowest arm:** 5 to 8 times the foreman alone, 3 to 4 times the Haiku arm.
+- **Per-task figures are single runs and move a lot.** On the 13 tasks run with both the old Hank (`f6b62bf`, the first
+  A/B) and the new one, the foreman's cost moved from -35% to +39% on 12 of them, without following Hank's work. In the full
+  context, bugfix cost the foreman 26% more while Hank generated 72% fewer tokens. In the fresh session, video cost
+  117% more: the foreman's own check script was wrong, so it stopped Hank mid-run to fix the script. Read the totals,
+  not the rows.
+- **The new working method shows in Hank's own work, not in the foreman's bill.**
+  - Hank generated 34% fewer tokens on the 8 fresh tasks (72,174 to 47,781) and 36% fewer on the 5 full-context ones
+    (26,046 to 16,664).
+  - The foreman's cost moved +12% on the fresh tasks (+0.3% without video) and -10% on the full-context ones.
+
+Quality, beyond the checks:
+- Every cell passed.
+- The foreman reviewed every Hank result and never had to fix one. Its edits were its spec, its own checker and, once,
+  an extra test.
+- The files touched match across arms.
+- New issues under the fixed ruff rule set, without the lint task: Opus alone +17 fresh and +7 full; Hank +36 and
+  +27; Haiku +30 and +21. Hank's extra issues are style: lines over 88 characters, `open(f, "r")`, two statements on
+  one line. The foreman can add the linter to the checks when style matters.
+- Diff sizes differ by approach, not by quality. On data, Opus alone wrote the two outputs with a script it did not
+  keep, while the delegated arms kept one of 99-243 lines. On 3d-print an ASCII STL counts as lines.
+
+Friction found:
+- 3 of the 18 first `hank run` calls crashed on the spec with a traceback: twice a staged spec without a top-level
+  goal, once an unquoted `: ` in a check. Since `9be17ac` the goal is optional when every step has one, and a wrong
+  spec is refused with one message before any setup.
+- The first A/B found the `view_image` path bug (next section) and a check that called a flat-colour chart "blank":
+  the data check now decodes the PNG, and the first A/B was scored again.
+
+Limits:
+- One run per cell, on small tasks.
+- One foreman model and one local model.
+- The warm-up context is source code read, not a real conversation.
+- Inside the A/B's sandbox Hank ran without its own, because nested bubblewrap fails under AppArmor.
+
+The rule for the foreman, from these numbers, is in `skills/handy-hank/SKILL.md` ("When to delegate").
+
+## A working method learned from Opus and Haiku (2026-12-04)
+
+The A/B (above) put Hank next to Claude Code on the same tasks. Opus alone and the Haiku subagent closed them in 2-5
+replies, Hank in 9-17. LM Studio's log of Hank's 96 requests in the fresh A/B: 85-90% of the time is generation, 10-15%
+prompt processing; about 37-42 generated tokens/s against 150-250 for the Haiku subagent (its figure includes its
+tools' time). On 7 of 8 tasks Hank generated about as many tokens as Haiku, so the gap is speed plus more requests:
+3-5 of each task's requests were ritual (update_plan, run_checks right before finish, which runs the checks itself),
+and inkling put one tool call in 86% of its replies. A harness bug showed up too: without the sandbox, view_image
+looked for `/tmp/...` in the run's tmp dir (fixed in `66e349b`; the A/B runs Hank without its own sandbox).
+
+From the trajectories of Opus and Haiku, a candidate method (`4acca90`): a small project's files read at once with
+one command (search a big one), independent calls in one reply, a plan only on tasks of several parts, finish runs
+the checks, nothing the task does not ask for, a look at git status before finish, tests beyond the given ones (a
+refactor compared with the original from git). Measured on the bench, Hank alone, inkling-2-mini at 64k, against the
+runner it would replace (`f6b62bf`), two runs each with the order swapped in the second: 7 tasks the ideas came from
+(A) and 3 they did not (B: multifile-bug, research-offline, web-page). Each run's system prompt was checked against its
+label and every check run again on its work dir (one web-page check failed once on a re-run, then passed 9 of 9: a
+rare flake of the Chrome-driven check; a web-page failure counts only if it repeats).
+
+What each line did on the 6 code tasks (12 runs each, old against candidate): update_plan 18 to 3 calls; git
+status/diff 4 to 20 (the files touched were already right); replies with several calls 9 of 139 to 9 of 138 (inkling
+ignores the line); run_checks 7 to 6; comparisons with the original from git 2 to 5, with more generated tokens and
+the same diffs. The final method (`af2604a`) keeps the plan rule, the finish wording, reading a small project at once
+and "no file the task does not ask for", drops the other three, and asks for a final summary of at most 5 short lines
+(the median was 128 words; the foreman reads it).
+
+| version | tasks | passed | steps | requests | minutes | tokens generated |
+|---|---|---|---|---|---|---|
+| old (`f6b62bf`) | A, 7 x 2 | 14/14 | 177 | 166 | 31.9 | 70,062 |
+| candidate (`4acca90`) | A | 14/14 | 166 | 153 | 34.6 | 77,520 |
+| final (`af2604a`) | A | 14/14 | 143 | 132 | 24.7 (-23%) | 53,740 (-23%) |
+| old | B, 3 x 2 | 6/6 | 83 | 80 | 18.3 | 40,733 |
+| candidate | B | 6/6 | 70 | 70 | 18.6 | 41,925 |
+| final | B | 6/6 | 65 | 65 | 12.5 (-32%) | 27,564 (-32%) |
+
+Quality, beyond the checks: the same files touched, diffs of the same size, and the same lint counts under a fixed
+ruff rule set (the only extra issues were E501 lines over 88 characters). A blind review of 16 pairs (old against
+final, labels shuffled, a Sonnet reviewer told both pass the tests) picked old 7 times, final 3 and a tie 6, every
+margin small. The same reviewer, given 16 pairs from one version each without being told, found a "winner" in 4 of 8
+old-against-old pairs and 4 of 8 final-against-final pairs, and the defects it named (an `lstrip("+-")` that accepts
+"--5", an unrequested docstring, a doubtful claim in a research answer) appear within one version. So the 7 to 3 is
+run-to-run variation, not the method; and Hank's code varies from run to run, which is why the foreman reviews it.
+
+Limits: one model (the dropped parallel-call line should be tried again with a model that issues parallel calls);
+two runs per task; small tasks; in these bench runs the spec's check names check.sh, so Hank could read the hidden
+cases (in task 16a it read them on refactor, 3d-print and web-page); the A/B hides them.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`
@@ -574,5 +734,10 @@ acceptance tests of this kind and are not replayed.
 
 ## What it saves
 
-The saving in percent comes only from the table above (and from the standard benchmark, the roadmap's cost ledger and benchmark item). Until a row
-is measured, the README makes no claim about it.
+Measured in the A/B (above), with Opus 5.5 as the foreman and inkling-2-mini as Hank:
+- **Small tasks:** nothing. Delegating cost the foreman 3-30% more than doing the work itself.
+- **Long-chain, the one task whose result is much longer than its description:** 7.0-18.5% less, with the
+  foreman's output tokens halved.
+
+Hank's work is free to run but 5-8 times slower. The README claims no more than this. A replay of tasks 5 and 6
+("Saving on the paid foreman, per task") would add larger, real tasks.
