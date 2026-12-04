@@ -3,6 +3,7 @@
 Your coding agent draws the plans. Hank does the work.
 
 [![CI](https://github.com/Fr3nky88/handy-hank/actions/workflows/ci.yml/badge.svg)](https://github.com/Fr3nky88/handy-hank/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/handyhank)](https://pypi.org/project/handyhank/)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Platforms: Linux, macOS](https://img.shields.io/badge/platform-linux%20%7C%20macos-lightgrey)
