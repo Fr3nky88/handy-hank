@@ -18,6 +18,7 @@ import yaml
 
 from .agent import INTERRUPTED, Agent, answer_open_calls, answer_pause, new_state
 from .config import CFG, RUNS_DIR, USER_LESSONS_DIR
+from .mcp import serve
 from .models import resolve
 from .prompts import detect_topics
 from .report import report
@@ -323,6 +324,9 @@ def main():
     p.add_argument("--until", default="", help="ISO time in UTC (excluded)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_cost)
+    sub.add_parser("mcp", help="an MCP server on stdio over these commands, for agents that call tools").set_defaults(
+        func=lambda a: serve()
+    )
     a = ap.parse_args()
     a.func(a)
 

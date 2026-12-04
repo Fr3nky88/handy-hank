@@ -31,7 +31,7 @@ def prompt(tmp_path, monkeypatch, spec):
 
     def build(**extra):
         update(spec, **extra)
-        cli.cmd_run(argparse.Namespace(spec=spec))
+        cli.cmd_run(argparse.Namespace(spec=spec, background=False))
         return [m["content"] for m in started[-1]["messages"][:2]]
 
     return build

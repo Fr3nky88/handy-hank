@@ -19,7 +19,7 @@ def system_prompt(tmp_path, monkeypatch, spec):
         entry = {"url": "http://127.0.0.1:9/v1/chat/completions", "model": model, "profile": profile}
         monkeypatch.setitem(config.CFG, "models", {"m": entry})
         monkeypatch.setitem(config.CFG, "default_model", "m")
-        cli.cmd_run(argparse.Namespace(spec=spec))
+        cli.cmd_run(argparse.Namespace(spec=spec, background=False))
         system, task = (m["content"] for m in started[-1]["messages"][:2])
         return system + "\n" + task
 

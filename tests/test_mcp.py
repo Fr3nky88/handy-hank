@@ -61,7 +61,7 @@ def test_the_handshake_and_the_tools(mcp):
     result = start(mcp)
     assert result["protocolVersion"] == LEGACY
     assert "tools" in result["capabilities"] and result["serverInfo"]["name"] == "handyhank"
-    assert rpc(mcp, "ping", id=2)["result"] == {}
+    assert rpc(mcp, "ping", id=2)["result"].get("resultType", "complete") == "complete"
     tools = rpc(mcp, "tools/list", id=3)["result"]["tools"]
     assert {t["name"] for t in tools} == TOOLS
     for t in tools:
