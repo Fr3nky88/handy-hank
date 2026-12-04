@@ -158,8 +158,7 @@ python heredoc and made it again with `edit_file`: about 8 of 25 steps for nothi
 `hank stats` was checked against this table, whose older rows came from `log.txt`: tasks 7 (stage A), 9b (stage 1) and
 9d (stage 2) agree on steps, requests, tokens per request, replies without a tool, slow steps and tools; the medians
 differ by definition (above). The field test 9d (2-step spec) shows `finish 1` against 2 here: a `finish` that closes
-a stage writes a `step_done` event, not a step event, so the table is right and `hank stats` undercounts staged specs
-(roadmap field note). The foreman of task 12 (a subagent with a fresh context; its own log read with `hank cost`
+a stage writes a `step_done` event, not a step event, so the table is right and `hank stats` undercounts staged specs. The foreman of task 12 (a subagent with a fresh context; its own log read with `hank cost`
 before these docs were written): 63 API calls, 0.31M tokens written to the cache, 7.2M read from it, 57k output.
 Task 13 fixed that undercount (the `finish` that closes a stage now writes its step event too) and gave, for the first
 time since task 9, a behavior checklist instead of the code: the functions, their arguments and what they do. Step 2
@@ -193,12 +192,12 @@ venv under `/tmp` and installed matplotlib (8 s), wrote the analysis as a script
 at the chart with `view_image`; the video run found a font with `fc-list`, made the video with one ffmpeg command
 (drawtext and fade), checked it with `ffprobe` and looked at a frame before `finish`. No slow step, no stall, no
 foreman note, about 5-7 s per step. Each task ran twice: first with a runner that still carried the deleted
-`general.md` lesson (two lines about version bumps; a stale `build/` directory, see the roadmap's field notes), then
+`general.md` lesson (two lines about version bumps; a stale `build/` directory), then
 with a clean runner. The second data run also recomputed the totals a second way with `awk`, as its lesson asks, and
 spent 3 steps on the machine's locale (decimal commas in `awk` output) before `LC_ALL=C`. The second video run looked
 at its two frames five times in a row (2 s, start, 2 s, start, 2 s): Hank keeps only the latest image in the
 conversation, and an image arrives as a user message, which also drops the model's reasoning about the previous one,
-so it could not compare them (roadmap field note).
+so it could not compare them.
 
 Limits, honestly: both tasks are small and close to the lessons' own examples (the video lesson's sample command is
 nearly this task), the lessons and the checks come from the same foreman, and each task ran twice. So this shows that
@@ -207,7 +206,7 @@ it does not show open-ended media or analysis work. One liberty: the chart's axi
 give (the data lesson now says to use only the units given). In a plain folder the first message has no file list
 (the first step was `ls`) and the report's "Changed files" says "(no tracked changes)": the helper script it wrote is
 not listed, only the declared outputs are. Harder non-code tasks (3D, a web page, research), with more than one model,
-belong to the benchmark (roadmap, cost ledger and benchmark item).
+belong to the benchmark ("Benchmark: harder tasks").
 
 Task 11 fixed the plain folder and the image comparison; the video task then ran three more times, each in a new
 plain folder. The first message now lists the folder's files (`PROJECT FILES (folder)`), and the report lists
@@ -719,7 +718,7 @@ acceptance tests of this kind and are not replayed.
 - **Keeps the rules of the spec**: tests untouched (checked by checksums), no personal data, no commits, official
   tools when told (`ruff format`).
 
-## Where it struggles (details in the roadmap's field notes)
+## Where it struggles
 
 - **Holistic refactors**: task 2 made the code worse; the foreman redesigned the core instead.
 - **Edits through bash scripts** with quoting problems, even when the spec asks for edit_file (4a, 5).
