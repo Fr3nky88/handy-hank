@@ -22,6 +22,9 @@ def call(name, **args):
     return {"id": f"call-{name}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
 
 
+PAGES = {}  # GET answers of the fake server by path, such as a context endpoint (empty: Hank assumes the size)
+
+
 @pytest.fixture
 def fake():
     """Chat completions server: replies are popped from `script`; `before[i]()` runs before answering request i.
@@ -29,6 +32,7 @@ def fake():
     A script entry can also be a failure: an int answers with that HTTP status, "close" drops the connection.
     """
     script, seen, before = [], [], {}
+    PAGES.clear()
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -48,9 +52,16 @@ def fake():
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self):  # no context endpoints: Hank falls back to its default
-            self.send_response(404)
+        def do_GET(self):
+            if self.path not in PAGES:
+                self.send_response(404)
+                self.end_headers()
+                return
+            body = json.dumps(PAGES[self.path]).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
             self.end_headers()
+            self.wfile.write(body)
 
         def log_message(self, *a):
             pass

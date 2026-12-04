@@ -506,10 +506,15 @@ class Agent:
                     self.run.save(st)  # a budget extension (or pause) is visible at once
                     continue
                 self.turn()
-                if (self.model["url"], self.model["model"]) in ASSUMED and not st.get("context_warned"):
-                    detail = "the server does not report the context size; assuming 32768 tokens: set context_tokens"
-                    self.run.event("anomaly", what="context", detail=detail)
-                    st["context_warned"] = True
+                key = (self.model["url"], self.model["model"])
+                if key in ASSUMED and not st.get("context_warned"):
+                    ASSUMED.discard(key)  # ask once more: LM Studio reports the size of a loaded model only, and the
+                    context_window.cache_clear()  # first request loads one it had unloaded (idle TTL, JIT loading)
+                    context_window(*key)
+                    if key in ASSUMED:  # the server does not report it at all
+                        detail = "the server does not report the context size; assuming 32768 tokens"
+                        self.run.event("anomaly", what="context", detail=detail + ": set context_tokens")
+                        st["context_warned"] = True
                 self.check_stall()
                 self.run.save(st)
         except Pause as p:  # from llm: the model server still fails after the retries
