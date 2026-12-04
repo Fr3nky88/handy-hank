@@ -86,8 +86,11 @@ def test_by_default_the_logs_of_this_folders_claude_code_project(tmp_path, monke
     sub = project / "older-session" / "subagents" / "agent-1.jsonl"  # a subagent's calls count too
     sub.parent.mkdir(parents=True)
     sub.write_text(call("s1", T0 + 100, 40))
+    flow = project / "older-session" / "subagents" / "workflows" / "wf_1" / "agent-2.jsonl"  # and a workflow's agents
+    flow.parent.mkdir(parents=True)
+    flow.write_text(call("w1", T0 + 150, 60))
     (row,) = stats_rows(tmp_path, rid)
-    assert row["review_output"] == 540
+    assert row["review_output"] == 600
 
 
 def test_the_card_has_the_median_review(tmp_path):

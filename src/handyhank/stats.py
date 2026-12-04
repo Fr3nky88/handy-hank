@@ -40,9 +40,9 @@ def review_tokens(calls, window):
 
 
 def project_logs(cwd):
-    """Every session log of the Claude Code project in `cwd`, with their subagents' logs."""
+    """Every session log of the Claude Code project in `cwd`, with their subagents' logs (workflow agents included)."""
     folder = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd)
-    return sorted(folder.glob("*.jsonl")) + sorted(folder.glob("*/subagents/*.jsonl"))
+    return sorted(folder.glob("*.jsonl")) + sorted(folder.glob("*/subagents/**/*.jsonl"))
 
 
 def run_stats(d, calls=None):
@@ -156,4 +156,4 @@ def newest_session(cwd):
     """The newest Claude Code session log of the project in `cwd`, with its subagents' logs ([] if there is none)."""
     folder = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd)
     newest = max(folder.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, default=None)
-    return [newest, *sorted(newest.with_suffix("").glob("subagents/*.jsonl"))] if newest else []
+    return [newest, *sorted(newest.with_suffix("").glob("subagents/**/*.jsonl"))] if newest else []

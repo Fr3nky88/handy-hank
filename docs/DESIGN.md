@@ -352,7 +352,7 @@ from the spec. Thresholds are OpenHands' defaults, profile knobs (`stall_repeat`
 agent recorded in its session logs: API calls, input, cache write, cache read, output. Each API call counts once
 (Claude Code writes one line per content block, all with the same message id and usage). With no paths it reads the
 newest Claude Code session of the current folder (`~/.claude/projects/<the path with every non-alphanumeric character
-as "-">/`) together with that session's subagent logs (`<session>/subagents/*.jsonl`), since a foreman that delegates to
+as "-">/`) together with that session's subagent logs (`<session>/subagents/**/*.jsonl`, a workflow's agents included), since a foreman that delegates to
 subagents spends most of its tokens there. A run's window is `--since` its start (UTC). Each agent's log format is one
 small parser (`claude_code_calls`); Codex (`~/.codex/sessions/**/*.jsonl`) is next. It is approximate when the foreman
 did other work in the same window, but it makes "is delegating worth it?" a number instead of a guess.
