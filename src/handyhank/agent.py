@@ -228,7 +228,7 @@ class Agent:
         return "OK: image attached in the next message"
 
     @tool
-    def finish(self, summary: Annotated[str, "what you did and why, and what you could not verify"]) -> str:
+    def finish(self, summary: Annotated[str, "at most 5 short lines: what you did, what you could not verify"]) -> str:
         """Close the task (or its current STEP). It runs the acceptance checks itself and is refused if they fail."""
         ok, result, _ = self.checks()
         if not ok:
