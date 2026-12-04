@@ -72,6 +72,8 @@ report on stdout -> foreman reviews -> hank verdict pass|fail
 - Linux with bubblewrap (`bwrap`), or macOS (its `sandbox-exec` runs the sandbox; checked in CI only). On Windows, run
   Hank inside WSL2 (not tested): see the FAQ.
 - Python 3.10 or newer
+- A GPU that runs a model with tool calling. Speed depends on the hardware and results on the model it can run: every
+  number in this README comes from one AMD RX 6800 XT (16 GB) running inkling-2-mini, a small model.
 - An OpenAI-compatible model server with a local model loaded — LM Studio, llama.cpp `llama-server`, Ollama, vLLM; API keys only via environment variables
 - Optional: Node + playwright-core for the browser tool; Pillow for image downscaling
 
@@ -272,7 +274,8 @@ has one row per task.
 | | |
 |---|---|
 | tasks | 21, from the package structure to this README |
-| local work | 1,573 steps and 840 minutes of inkling-2-mini on one RX 6800 XT: 37.6M tokens read, 1.27M generated |
+| local work | 1,573 steps and 840 minutes of inkling-2-mini on one RX 6800 XT |
+| tokens on the local GPU, not on the paid model | 1.27M generated and 37.6M read by Hank; the foreman would have generated fewer for the same code, since a small model reasons more and retries, so this is the work moved, not the foreman's saving (the A/B measures that) |
 | outcome | from task 7 on, when specs were staged and the small model had its working method, every task ended with its tests green, and every stage but one closed with `finish` (the release cleanup's last stage paused at its step limit, every check green but a size guide) |
 | the foreman's review | 7 tasks kept as Hank left them; 8 with small fixes (a docstring, a plainer loop, a shorter function, one bug found with a test); 3 with real rework (the `status` and `watch` commands, the judge checks, the facts of this README); 1 reverted (a code-quality pass that made the code worse); 2 of the first not recorded |
 
@@ -284,6 +287,8 @@ right at the first `run_checks` (EVIDENCE, "Non-code tasks"). How many foreman t
 measured, except for this README, where the foreman's review cost as many output tokens as Hank generated.
 
 ## Benchmarks
+
+Minutes depend on the hardware and results on the local model: on this machine inkling-2-mini generated about 37-42 tokens per second, and other models passed fewer tasks ("Other local models" below). A faster GPU, or one that fits a larger model, changes both.
 
 The bench is the local half of the evidence: six standard tasks in `bench/` (bugfix, feature, lint, api-change, data, video) plus harder ones, run by **Hank alone** — no foreman notes and no answers (a question or a pause would count as a failure), each run in a fresh work dir made by the task's `setup.sh`. Date: 2026-12-03. Model: inkling-2-mini (IQ3_S, LM Studio, Vulkan, 64k context, temperature 0.2, profile small, `send_reasoning` on), on one RX 6800 XT.
 
@@ -407,7 +412,7 @@ From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
 
 **Can any coding agent use it?** Any shell-capable agent can drive the CLI; copying the skill to your skills folder (see "Using Hank from your coding agent") gives an agent that supports skills a short guide on when to delegate and how.
 
-**What does Hank cost me in time?** It is the slowest arm: 5 to 8 times the foreman alone, 3 to 4 times the Haiku subagent (37.0 min vs 4.4 fresh; 25.5 vs 5.3 full).
+**What does Hank cost me in time?** It depends on your hardware and model; on one RX 6800 XT with inkling-2-mini it was the slowest arm: 5 to 8 times the foreman alone, 3 to 4 times the Haiku subagent (37.0 min vs 4.4 fresh; 25.5 vs 5.3 full).
 
 **Is it safe?** Commands run in a sandbox (bubblewrap on Linux, sandbox-exec on macOS): writes outside the project are refused, git is read-only and credential files are hidden. The model can still read the rest of your home and your environment variables, and the network is open; see "Security". The checks prove that the work passes them, not that it is good: review what you get.
 
