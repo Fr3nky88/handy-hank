@@ -227,7 +227,7 @@ commands. The same repository serves every agent below.
 
 | agent | install | checked |
 |---|---|---|
-| Claude Code | `/plugin marketplace add Fr3nky88/handy-hank`, then `/plugin install handy-hank@handy-hank` | used for every measurement in this README |
+| Claude Code | `claude plugin install handy-hank --marketplace Fr3nky88/handy-hank` in a terminal; in a session, `/plugin marketplace add Fr3nky88/handy-hank`, then `/plugin install handy-hank@handy-hank` | used for every measurement in this README; the one-command install checked from a local copy |
 | Codex CLI | `codex plugin marketplace add Fr3nky88/handy-hank`, then `codex plugin add handy-hank@handy-hank` | installed from a local copy: the skill and the MCP server are registered |
 | GitHub Copilot CLI | `copilot plugin marketplace add Fr3nky88/handy-hank`, then `copilot plugin install handy-hank@handy-hank` | installed from a local copy: the skill and the MCP server are registered |
 | Gemini CLI | `gemini extensions install https://github.com/Fr3nky88/handy-hank` | the extension validates |
