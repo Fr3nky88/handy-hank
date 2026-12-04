@@ -46,14 +46,7 @@ WARM_UP = (
     "into a Namespace, how json's encoder handles nested objects, and one design choice you would change in each "
     "module. Do not write any file."
 )
-USAGE = (
-    "inputTokens",
-    "outputTokens",
-    "cacheReadInputTokens",
-    "cacheCreationInputTokens",
-    "webSearchRequests",
-    "costUSD",
-)
+USAGE = ("Tokens", "Requests", "costUSD")  # modelUsage fields that count usage end so (not maxOutputTokens)
 PRICES = {"claude-opus-5-5": (4.0, 0.20)}  # $ per million input tokens and cache reads (Anthropic, December 2026)
 ARMS = {
     "alone": ("Do the work yourself.", ["Agent"]),
@@ -191,7 +184,11 @@ def warm_up(stamp, model, budget, cell=None):
 def net(usage, inherited):
     """A resumed session's usage per model, less the warm-up's, which it reports inside its own."""
     return {
-        m: {k: v - inherited.get(m, {}).get(k, 0) if k in USAGE else v for k, v in u.items()} for m, u in usage.items()
+        m: {
+            k: v - inherited.get(m, {}).get(k, 0) if k.endswith(USAGE) and k != "maxOutputTokens" else v
+            for k, v in u.items()
+        }
+        for m, u in usage.items()
     }
 
 
