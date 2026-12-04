@@ -21,6 +21,7 @@ Your coding agent draws the plans. Hank does the work.
 - [Commands](#commands)
 - [Using Hank from your coding agent](#using-hank-from-your-coding-agent)
 - [Security](#security)
+- [Real work: Hank built Hank](#real-work-hank-built-hank)
 - [Benchmarks](#benchmarks)
 - [How Hank was tuned](#how-hank-was-tuned)
 - [Limitations](#limitations)
@@ -260,6 +261,27 @@ The local model runs commands without a human approving each step, so the worst 
 - **Not isolated** — the network is open, and the task's commands inherit your environment variables, API keys included: start Hank from a shell without secrets you would not show the model. A hidden home and a clean environment are on the [roadmap](https://github.com/Fr3nky88/handy-hank/blob/main/docs/ROADMAP.md).
 
 Set `sandbox: false` in the config only if you accept no isolation: every command then runs with your own permissions.
+
+## Real work: Hank built Hank
+
+Every feature of Hank after the first was written by the version of Hank before it, with Claude Opus as the foreman:
+it designed each task, wrote the spec and its acceptance tests, and reviewed the result. The project worked on is this
+repository, so all of it is public; [EVIDENCE](https://github.com/Fr3nky88/handy-hank/blob/main/docs/EVIDENCE.md)
+has one row per task.
+
+| | |
+|---|---|
+| tasks | 21, from the package structure to this README |
+| local work | 1,573 steps and 840 minutes of inkling-2-mini on one RX 6800 XT: 37.6M tokens read, 1.27M generated |
+| outcome | from task 7 on, when specs were staged and the small model had its working method, every task ended with its tests green, and every stage but one closed with `finish` (the release cleanup's last stage paused at its step limit, every check green but a size guide) |
+| the foreman's review | 7 tasks kept as Hank left them; 8 with small fixes (a docstring, a plainer loop, a shorter function, one bug found with a test); 3 with real rework (the `status` and `watch` commands, the judge checks, the facts of this README); 1 reverted (a code-quality pass that made the code worse); 2 of the first not recorded |
+
+What did not work at first became a feature: the first tasks ran out of steps or left their lint and size checks
+open, so specs got stages and the budget grew while the checks improved; the small model reasoned at length or edited
+through bash scripts, so it got a working method; runs that stopped on a server error or a stall became pauses that
+`hank resume` continues. Two field tests outside the repository, a data summary with a chart and a title video, were
+right at the first `run_checks` (EVIDENCE, "Non-code tasks"). How many foreman tokens these tasks saved was not
+measured, except for this README, where the foreman's review cost as many output tokens as Hank generated.
 
 ## Benchmarks
 
