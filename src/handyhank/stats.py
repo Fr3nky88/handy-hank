@@ -4,6 +4,7 @@ import json
 import re
 import statistics
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 
 USAGE = {"input": "input_tokens", "cache_write": "cache_creation_input_tokens",
@@ -17,7 +18,34 @@ def read_events(d):
     return [json.loads(line) for line in text.splitlines()[: text.count("\n")]]
 
 
-def run_stats(d):
+def iso_utc(t):
+    """A timestamp in the logs' own form (2026-12-04T11:16:13.002Z)."""
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def review_window(events):
+    """The run's review window: (the last end before the verdict, the verdict); None without a verdict or an end."""
+    vi = next((i for i, e in enumerate(events) if e["kind"] == "verdict"), None)
+    ends = [e for e in events[:vi] if e["kind"] == "end"] if vi is not None else []
+    return (ends[-1]["t"], events[vi]["t"]) if vi is not None and ends else None
+
+
+def review_tokens(calls, window):
+    """The foreman's tokens in the review window; None without session logs or without a window."""
+    if calls is None or window is None:
+        return None
+    total = cost([], iso_utc(window[0]), iso_utc(window[1]), calls)
+    read = total["input"] + total["cache_write"] + total["cache_read"]
+    return {"review_output": total["output"], "review_input": read}
+
+
+def project_logs(cwd):
+    """Every session log of the Claude Code project in `cwd`, with their subagents' logs."""
+    folder = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd)
+    return sorted(folder.glob("*.jsonl")) + sorted(folder.glob("*/subagents/*.jsonl"))
+
+
+def run_stats(d, calls=None):
     """One run's numbers from state.json and events.jsonl; a run older than events.jsonl gets the state's only."""
     st, events = json.loads(Path(d, "state.json").read_text()), read_events(d)
     replies = [e for e in events if e["kind"] == "reply"]
@@ -27,6 +55,9 @@ def run_stats(d):
         e.get("prompt_tokens", 0) + e.get("completion_tokens", 0) for e in events if e["kind"] == "judge"
     )
     timed = [e for e in events if e["kind"] != "verdict"]  # a verdict comes later, after the review
+    window = review_window(events)
+    review_minutes = round((window[1] - window[0]) / 60, 1) if window else None
+    tokens = review_tokens(calls, window)
     return {
         "id": Path(d).name, "title": st["spec"].get("title", ""), "model": st.get("model", ""),
         "status": st["status"], "steps": st["step"], "requests": tk["requests"],
@@ -38,7 +69,9 @@ def run_stats(d):
         "no_tool": sum(e["calls"] == 0 for e in replies) if secs else None,
         "tools": dict(Counter(e["tool"] for e in events if e["kind"] == "step").most_common()),
         "finished": st["status"] == "done", "verdict": st.get("verdict"),
-        "judge_tokens": judge_tokens,
+        "judge_tokens": judge_tokens, "review_minutes": review_minutes,
+        "review_output": tokens["review_output"] if tokens else None,
+        "review_input": tokens["review_input"] if tokens else None,
     }  # fmt: skip
 
 
@@ -54,6 +87,12 @@ def table(rows):
     lines = [list(rows[0]) if rows else [], *[[cell(v) for v in r.values()] for r in rows]]
     widths = [max(len(c[i]) for c in lines) for i in range(len(lines[0]))]
     return "\n".join("  ".join(v.ljust(w) for v, w in zip(c, widths, strict=True)).rstrip() for c in lines)
+
+
+def median_present(rows, key):
+    """The median of `key` over the rows that have it; None when no row has it."""
+    values = [r[key] for r in rows if r.get(key) is not None]
+    return statistics.median(values) if values else None
 
 
 def card(rows):
@@ -72,6 +111,8 @@ def card(rows):
             "pass_rate": round(verdicts.count("pass") / len(verdicts), 2) if verdicts else None,
             "median_steps": statistics.median(r["steps"] for r in rs),
             "median_minutes": statistics.median(minutes) if minutes else None,
+            "median_review_minutes": median_present(rs, "review_minutes"),
+            "median_review_output": median_present(rs, "review_output"),
             "tokens_per_run": round(sum(r["tokens"] for r in rs) / len(rs)),
         })  # fmt: skip
     return out
@@ -89,16 +130,25 @@ def claude_code_calls(path):
             yield m.get("id"), e.get("timestamp", ""), m["usage"]
 
 
-def cost(paths, since="", until=""):
-    """Token usage in the foreman's session logs, each API call once, with since <= timestamp < until (ISO, UTC)."""
-    total, seen = dict.fromkeys(["calls", *USAGE], 0), set()
+def calls_of(paths):
+    """(ISO timestamp, usage) of each API call in the foreman's session logs, each call once; None without a log."""
+    paths, seen, out = [p for p in paths if Path(p).is_file()], set(), []
     for path in paths:
         for mid, ts, usage in claude_code_calls(path):
-            if mid not in seen and since <= ts and (not until or ts < until):
+            if mid not in seen:
                 seen.add(mid)
-                total["calls"] += 1
-                for k, name in USAGE.items():
-                    total[k] += usage.get(name, 0)
+                out.append((ts, usage))
+    return out if paths else None
+
+
+def cost(paths, since="", until="", calls=None):
+    """Token usage in the foreman's session logs (or calls already read), with since <= timestamp < until (ISO, UTC)."""
+    total = dict.fromkeys(["calls", *USAGE], 0)
+    for ts, usage in calls_of(paths) or [] if calls is None else calls:
+        if since <= ts and (not until or ts < until):
+            total["calls"] += 1
+            for k, name in USAGE.items():
+                total[k] += usage.get(name, 0)
     return total
 
 

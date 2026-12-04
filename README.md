@@ -245,7 +245,7 @@ checks: [{name: all-tests, cmd: python3 -m unittest -q}]   # run when the last s
 | `hank watch <id>` | Follow a running task; `--steps` also prints step events |
 | `hank list` | List all runs with their status and title |
 | `hank lesson <topic> <text...>` | Add a lesson for a topic (e.g. `video`, `3d`) to the system prompt |
-| `hank stats [--json] [--card] [ids...]` | Numbers per run; `--card` prints one row per model |
+| `hank stats [--json] [--card] [--sessions PATH...] [ids...]` | Numbers per run, with the foreman's review: minutes from the run's end to its verdict, and the foreman's tokens in that time, from its Claude Code session logs (by default this folder's project); `--card` prints one row per model |
 | `hank cost [--since SINCE] [--until UNTIL] [--json] [paths...]` | Token usage in the foreman's session logs (each API call once); defaults to the newest Claude Code session of the current folder |
 | `hank mcp` | An MCP server on stdio over these commands, for agents that call tools (see "Using Hank from your coding agent") |
 

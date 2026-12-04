@@ -26,7 +26,7 @@ from .report import report
 from .run import Run
 from .secrets import mask
 from .secrets import values as secret_values
-from .stats import card, cost, newest_session, read_events, run_stats, table
+from .stats import calls_of, card, cost, newest_session, project_logs, read_events, run_stats, table
 from .toolkit import tools_of
 from .tools import Toolbox, offered
 
@@ -246,7 +246,8 @@ def cmd_stats(a):
         if not Path(RUNS_DIR, rid, "state.json").exists():
             sys.exit(f"hank: no task {rid}")
     ids = a.ids or sorted(p.parent.name for p in Path(RUNS_DIR).glob("*/state.json"))
-    rows = [run_stats(Path(RUNS_DIR, rid)) for rid in ids]
+    calls = calls_of(a.sessions if a.sessions is not None else project_logs(os.getcwd()))  # read once, for every run
+    rows = [run_stats(Path(RUNS_DIR, rid), calls) for rid in ids]
     rows = card(rows) if a.card else rows
     print("\n".join(map(json.dumps, rows)) if a.json else table(rows))
 
@@ -337,6 +338,13 @@ def main():
     p.add_argument("ids", nargs="*")
     p.add_argument("--json", action="store_true", help="one JSON line per row")
     p.add_argument("--card", action="store_true", help="the report card: one row per model")
+    p.add_argument(
+        "--sessions",
+        metavar="PATH",
+        nargs="*",
+        default=None,
+        help="session logs to read the review's tokens from (default: this folder's Claude Code project)",
+    )
     p.set_defaults(func=cmd_stats)
     p = sub.add_parser("cost", help="the foreman's tokens from its session logs (default: the newest here)")
     p.add_argument("paths", nargs="*")

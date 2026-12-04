@@ -77,6 +77,9 @@ def test_stats_gives_one_row_per_run_from_its_state_and_events(tmp_path):
         "finished": True,
         "verdict": None,  # the foreman's, from hank verdict
         "judge_tokens": 0,  # the tokens of judge checks, apart from the run's own
+        "review_minutes": None,  # no verdict yet
+        "review_output": None,
+        "review_input": None,
     }
     # a run older than events.jsonl: what state.json has, the rest empty
     assert old["id"] == "20261202-090000-old-run" and old["status"] == "max_steps" and old["finished"] is False
@@ -210,6 +213,8 @@ def test_the_report_card_has_one_row_per_model(tmp_path):
     r = hank(tmp_path, "stats", "--card", "--json")
     assert r.returncode == 0, r.stderr
     big, small = [json.loads(line) for line in r.stdout.splitlines()]  # sorted by model
+    for row in (small, big):  # each review ends at a verdict given just now: its length depends on the clock
+        assert row.pop("median_review_minutes") > 0 and row.pop("median_review_output") is None  # no session logs
     assert small == {
         "model": "m (fake-model, small)",
         "runs": 4,

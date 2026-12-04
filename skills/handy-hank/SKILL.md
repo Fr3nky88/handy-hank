@@ -66,7 +66,9 @@ result passed the same hidden checks, delegated or not (docs/EVIDENCE.md, "The A
    - `hank watch <id>` follows a run.
 3. If the run is paused, reply with `hank resume <id> "your answer or instructions"`.
 4. Review what the checks cannot see: read `git diff` for scope, files the task did not ask for, and behaviour.
-5. Record your review with `hank verdict <id> pass|fail "note"`. `hank stats --card` shows each model's record.
+5. Record your review with `hank verdict <id> pass|fail "note"` as soon as it is done: the time from the run's end
+   to the verdict is the review, and `hank stats` shows its minutes and your tokens. `hank stats --card` shows each
+   model's record.
 6. When you correct something likely to recur, run `hank lesson <topic> "one fact"`.
 
 By default Hank works in a sandbox (bubblewrap on Linux, sandbox-exec on macOS) that hides the user's home but for its
