@@ -479,6 +479,10 @@ for all three models, which still called the tool (about 5x fewer tokens). "low"
 samples, and the template fields and `think` did nothing, even `enable_thinking` on a Qwen model. A model's `extra_body`
 in the config can carry the field today; whether it helps on real tasks is not measured yet.
 
+The same request to inkling-2-mini (2026-12-04, three samples each, reasoning in characters): 997, 1,485 and 531
+without the field, 1,666, 1,152 and 823 with `reasoning_effort: "none"`: no effect on this model, so the README's
+tip names the models it worked on.
+
 ## The A/B: the paid foreman alone, with Hank, with a Haiku subagent (2026-12-03/04)
 
 The question: does handing work to Hank save the paid foreman tokens, and against what? `bench/ab.py` runs Claude

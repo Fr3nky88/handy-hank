@@ -392,7 +392,11 @@ From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
 
 ## Tips
 
-- On LM Studio, `reasoning_effort: "none"` at the top level of a model's `extra_body` turns its reasoning off: none in two samples each for spark-x2.5-4b, minicpm5-2b and qwen3.8-27b, which still called the tool, with about 5x fewer tokens. "low", `chat_template_kwargs` and `think: false` did nothing measurable. Whether it helps on real tasks is not measured yet.
+- **A model that reasons too long.** On LM Studio, `reasoning_effort: "none"` at the top level of a model's
+  `extra_body` turned the reasoning off for spark-x2.5-4b, minicpm5-2b and qwen3.8-27b in a short test (two samples
+  each; they still called the tool, with about 5x fewer tokens). It did nothing for inkling-2-mini, the model of every
+  other number here. Not measured on real tasks: try it when a model reasons up to the reply limit, as spark did on
+  every task it failed, and compare on `bench/`.
 
   ```yaml
   models:
