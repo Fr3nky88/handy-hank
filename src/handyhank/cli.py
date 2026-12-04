@@ -42,6 +42,9 @@ def load_spec(path):
     ok = isinstance(spec, dict) and (spec.get("goal") or spec.get("steps"))
     if not ok or not all(isinstance(s, dict) and s.get("goal") for s in spec.get("steps") or []):
         sys.exit(f"hank: {path}: a spec needs a goal, or steps that each have a goal")
+    checks = [*(spec.get("checks") or []), *(c for step in spec.get("steps") or [] for c in step.get("checks") or [])]
+    if not all(isinstance(c, dict) and c.get("name") and (c.get("cmd") or c.get("judge")) for c in checks):
+        sys.exit(f"hank: {path}: each check needs a name and a cmd or a judge, as in {{name: tests, cmd: pytest -q}}")
     return spec
 
 

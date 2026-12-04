@@ -155,6 +155,8 @@ def test_a_staged_spec_needs_no_goal_of_its_own(tmp_path, fake, spec):
         ("goal: g\nchecks:\n  - name: a\n    cmd: grep -q x: y\n", "not valid YAML"),  # an unquoted ': '
         ("title: no goal\n", "needs a goal"),
         ("steps:\n  - checks: []\n", "needs a goal"),
+        ("goal: g\nchecks:\n  - grep -q hi hello.txt\n", "needs a name and a cmd"),  # an agent wrote it so
+        ("steps:\n  - goal: a\n    checks: [{name: x}]\n", "needs a name and a cmd"),
     ],
 )
 def test_a_wrong_spec_is_refused_with_what_to_fix_and_no_run(tmp_path, fake, text, says):
