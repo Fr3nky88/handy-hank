@@ -18,8 +18,8 @@ SECRET_FILES = [".git-credentials", ".netrc", ".claude/.credentials.json", ".pgp
 # Package manager caches that stay writable (npm, maven, pip...).
 CACHE_DIRS = [".npm", ".m2", ".cache", ".gradle", ".cargo/registry", "Library/Caches"]
 # What the hidden home still shows, read-only: toolchains, their variables, and what PATH reaches in it.
-TOOL_DIRS = [".local/lib", ".nvm", ".pyenv", ".rbenv", ".cargo", ".rustup", ".sdkman", ".volta", ".bun", ".deno", "go",
-             ".gitconfig", ".config/git"]  # fmt: skip
+TOOL_DIRS = [".local/lib", ".local/share/uv/python", ".nvm", ".pyenv", ".rbenv", ".cargo", ".rustup", ".sdkman",
+             ".volta", ".bun", ".deno", "go", ".gitconfig", ".config/git"]  # fmt: skip
 TOOL_ENV = ["JAVA_HOME", "GOPATH", "GOROOT", "CARGO_HOME", "RUSTUP_HOME", "NVM_DIR", "PYENV_ROOT", "PNPM_HOME"]
 HANK = os.path.dirname(os.path.abspath(__file__))  # Hank's own files: the browser tool's script
 
@@ -29,12 +29,14 @@ def in_home(p):
 
 
 def readable_home(extra=()):
-    """The home's toolchains, shown read-only: TOOL_DIRS, TOOL_ENV, the PATH entries in the home and, for each link in
-    them, the toolchain it points to (the folder above `bin/`), plus the spec's `readable_dirs`."""
+    """The home's toolchains, shown read-only: TOOL_DIRS, TOOL_ENV, the folders on PATH in the home (with the `lib/`
+    beside a `bin/`, as in conda), the toolchain each link in them points to, and the spec's `readable_dirs`."""
     paths = [os.path.join(HOME, d) for d in TOOL_DIRS] + [os.environ[v] for v in TOOL_ENV if v in os.environ]
     for d in os.environ.get("PATH", "").split(os.pathsep):
         if in_home(d) and os.path.isdir(d):
             paths.append(d)
+            if os.path.basename(d) == "bin":
+                paths += [os.path.join(os.path.dirname(d), lib) for lib in ("lib", "lib64")]
             for name in os.listdir(d):  # a link elsewhere: its toolchain; a file in d itself adds nothing
                 folder = os.path.dirname(os.path.realpath(os.path.join(d, name)))
                 if folder != os.path.realpath(d):
@@ -79,7 +81,8 @@ def seatbelt_argv(command, wt, tmp, extra_rw, env, allow_docker, extra_ro, netwo
         rules.append('(deny network-outbound (remote ip "*:*"))')
         rules.append('(allow network-outbound (remote ip "localhost:*"))')
     envs = [f"{k}={v}" for k, v in {"TMPDIR": tmp, **env}.items()]
-    return ["env", *envs, "/usr/bin/sandbox-exec", "-p", "\n".join(rules), "bash", "-lc", command]
+    # bash -c: a login shell would try the hidden ~/.bash_profile and print "Operation not permitted" every time
+    return ["env", *envs, "/usr/bin/sandbox-exec", "-p", "\n".join(rules), "bash", "-c", command]
 
 
 def build_argv(command, wt, tmp, extra_rw=(), env=None, allow_docker=False, extra_env=None, extra_ro=(), network=True):

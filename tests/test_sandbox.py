@@ -81,12 +81,23 @@ def test_the_home_is_hidden_but_its_toolchains_and_readable_dirs(box):
     (box / "home/.local/bin/plain").write_text("#!/bin/sh\n")  # a file on PATH does not show its parent folder
     (box / "home/.local/share").mkdir()
     (box / "home/.local/share/mail.txt").write_text("PRIVATE-NOTE\n")
+    lib = box / "home/conda/lib/data.txt"  # a toolchain whose bin/ is on PATH reads its own lib/
+    lib.parent.mkdir(parents=True)
+    lib.write_text("lib-read\n")
+    (box / "home/conda/bin").mkdir()
+    (box / "home/conda/bin/condatool").write_text('#!/bin/sh\ncat "$(dirname "$0")/../lib/data.txt"\n')
+    (box / "home/conda/bin/condatool").chmod(0o755)
+    (box / "home/conda/secret.txt").write_text("PRIVATE-NOTE\n")  # beside bin/ and lib/: still hidden
+    (box / "home/bin").mkdir()  # ~/bin on PATH shows itself, not the whole home
     (box / "home/data").mkdir()
     (box / "home/data/table.csv").write_text("a,b\n")
-    command = 'mytool; cat "$HOME/data/table.csv"; cat "$HOME/notes.txt" "$HOME/.local/share/mail.txt" 2>/dev/null; '
+    command = 'mytool; condatool; cat "$HOME/data/table.csv"; '
+    command += 'cat "$HOME/notes.txt" "$HOME/.local/share/mail.txt" "$HOME/conda/secret.txt" 2>/dev/null; '
     command += 'echo home:; ls -1 "$HOME"'
-    r = sh(box, command, readable=[str(box / "home/data")], path=str(box / "home/.local/bin"))
-    assert "tool-ran" in r.stdout and "a,b" in r.stdout and "PRIVATE-NOTE" not in r.stdout, r.stdout
+    path = os.pathsep.join(str(box / p) for p in ("home/.local/bin", "home/conda/bin", "home/bin"))
+    r = sh(box, command, readable=[str(box / "home/data")], path=path)
+    assert "tool-ran" in r.stdout and "lib-read" in r.stdout and "a,b" in r.stdout, r.stdout
+    assert "PRIVATE-NOTE" not in r.stdout and "Operation not permitted" not in r.stdout + r.stderr, r.stdout + r.stderr
     assert "notes.txt" not in r.stdout.split("home:")[1].split(), r.stdout
 
 
@@ -105,7 +116,7 @@ def test_the_macos_profile(monkeypatch, tmp_path):
     argv = sandbox.build_argv("echo hi", wt, tmp, [extra], {"A": "1"})
     i = argv.index("/usr/bin/sandbox-exec")
     assert argv[0] == "env" and f"TMPDIR={tmp}" in argv[:i] and "A=1" in argv[:i]
-    assert argv[i + 1] == "-p" and argv[i + 3 :] == ["bash", "-lc", "echo hi"]
+    assert argv[i + 1] == "-p" and argv[i + 3 :] == ["bash", "-c", "echo hi"]
     profile = argv[i + 2]
     assert "(deny file-write*" in profile and f"(deny file-read* (subpath {json.dumps(sandbox.HOME)}))" in profile
     for p in (wt, tmp, extra, os.path.join(sandbox.HOME, ".ssh"), os.path.join(sandbox.HOME, ".git-credentials")):
