@@ -97,8 +97,9 @@ def test_the_home_is_hidden_but_its_toolchains_and_readable_dirs(box):
     path = os.pathsep.join(str(box / p) for p in ("home/.local/bin", "home/conda/bin", "home/bin"))
     r = sh(box, command, readable=[str(box / "home/data")], path=path)
     assert "tool-ran" in r.stdout and "lib-read" in r.stdout and "a,b" in r.stdout, r.stdout
-    assert "PRIVATE-NOTE" not in r.stdout and "Operation not permitted" not in r.stdout + r.stderr, r.stdout + r.stderr
-    assert "notes.txt" not in r.stdout.split("home:")[1].split(), r.stdout
+    assert "PRIVATE-NOTE" not in r.stdout and ".bash_profile" not in r.stdout + r.stderr, r.stdout + r.stderr
+    if sys.platform != "darwin":  # macOS shows the names in the folders above the project (its getcwd needs them)
+        assert "notes.txt" not in r.stdout.split("home:")[1].split(), r.stdout
 
 
 @real

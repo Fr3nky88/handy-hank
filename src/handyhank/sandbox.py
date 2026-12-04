@@ -44,6 +44,17 @@ def readable_home(extra=()):
     return sorted({p for p in [*paths, HANK, *extra] if in_home(p) and os.path.exists(p)})
 
 
+def above(paths):
+    """The folders between the home and each path, the home included: macOS's getcwd lists their entries."""
+    home, out = os.path.realpath(HOME), set()
+    for p in paths:
+        p = os.path.dirname(os.path.realpath(p))
+        while p == home or p.startswith(home + os.sep):
+            out.add(p)
+            p = os.path.dirname(p)
+    return sorted(out)
+
+
 def git_dir(wt):
     """The project's git directory (a worktree's .git file points to it), or None."""
     gitfile = os.path.join(wt, ".git")
@@ -62,12 +73,15 @@ def sbpl(kind, paths):
 def seatbelt_argv(command, wt, tmp, extra_rw, env, allow_docker, extra_ro, network=True):
     """macOS: sandbox-exec with a profile of the same policy as bubblewrap's (the run's tmp is $TMPDIR)."""
     rw = [wt, tmp, "/tmp", "/dev", *extra_rw, *(os.path.join(HOME, c) for c in CACHE_DIRS)]
+    roots = [*readable_home(extra_ro), *rw]
     rules = [
         *("(version 1)", "(allow default)", f"(deny file-read* {sbpl('subpath', [HOME])})"),
-        f"(allow file-read* {sbpl('subpath', [*readable_home(extra_ro), *rw])})",
+        f"(allow file-read* {sbpl('subpath', roots)})",
         "(allow file-read-metadata (vnode-type DIRECTORY))",  # paths through the hidden home still resolve
         *("(deny file-write*)", f"(allow file-write* {sbpl('subpath', rw)})"),
     ]
+    if up := above(roots):  # the names in the folders above (not their files): getcwd needs them, or Python 3.10 fails
+        rules.append(f"(allow file-read* {sbpl('literal', up)})")
     if gd := git_dir(wt):
         rules.append(f"(deny file-write* {sbpl('subpath', [gd])})")
     dirs = sbpl("subpath", [os.path.join(HOME, d) for d in SECRET_DIRS])
