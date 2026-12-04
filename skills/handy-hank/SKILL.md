@@ -48,6 +48,7 @@ result passed the same hidden checks, delegated or not (docs/EVIDENCE.md, "The A
    - `steps:` splits a long task into steps, each with its own `goal` and `checks`, done one at a time. Hank sees
      only the first line of a later step's goal, so make that line a summary of the step.
    - `outputs:` lists files that must exist and not be empty.
+   - `readable_dirs:` lists folders of the user's home the task may read: the sandbox hides the rest of the home.
    - `context_files:` lists files to show Hank at the start.
    - `topics:` picks lessons, such as `video`, `3d`, `data`, `docs` or `research`.
    - `worktree: true` makes Hank work in a new git worktree and branch, which is safe for a real repository.
@@ -65,5 +66,6 @@ result passed the same hidden checks, delegated or not (docs/EVIDENCE.md, "The A
 5. Record your review with `hank verdict <id> pass|fail "note"`. `hank stats --card` shows each model's record.
 6. When you correct something likely to recur, run `hank lesson <topic> "one fact"`.
 
-By default Hank works in a sandbox (bubblewrap) that hides your credentials, and it is told never to push, deploy or
+By default Hank works in a sandbox (bubblewrap on Linux, sandbox-exec on macOS) that hides the user's home but for its
+toolchains, hides credentials and gives the commands no API keys, and it is told never to push, deploy or
 send data to services.

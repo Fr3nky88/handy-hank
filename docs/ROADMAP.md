@@ -12,8 +12,6 @@ in [EVIDENCE](EVIDENCE.md). This is what comes next, roughly in order.
    - It probes the model live, the same way on any server: does it call tools, where does its reasoning come back,
      which request field makes it think less, and how large is its context. An unknown size is reported as unknown.
 2. **Safety.**
-   - A hidden home and a clean environment in the sandbox. Today the model can read your home and your environment
-     variables.
    - A network allowlist.
    - Private tasks, with `private: true` and `secrets: [ENV_NAMES]` in the spec:
      - only a local model;

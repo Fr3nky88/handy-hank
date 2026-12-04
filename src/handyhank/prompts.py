@@ -13,8 +13,8 @@ from .util import cut
 
 PKG_LESSONS = PKG_DIR / "lessons"
 TERMINAL = {
-    True: "Temporary files: {tmp}.\nThe terminal runs in a sandbox: you can read everything on the system, write "
-    "only in the project, in the temporary files and in package caches; no credentials.",
+    True: "Temporary files: {tmp}.\nThe terminal runs in a sandbox: you can read the system and the toolchains, not "
+    "the user's home; you write only in the project, in the temporary files and in package caches; no credentials.",
     False: "Temporary files: {rt}.\nThe terminal is not sandboxed: it runs with the user's permissions, so change only "
     "what the task needs.",
 }

@@ -1,7 +1,8 @@
 """Sandbox argv builder: bubblewrap on Linux, sandbox-exec on macOS.
 
-Whole filesystem read-only; writable: project, run tmp (mounted as /tmp on Linux, $TMPDIR on macOS) and package
-caches; credentials hidden; git read-only; docker socket masked unless allow_docker is set in the spec.
+Whole filesystem read-only, the user's home hidden but for its toolchains; writable: project, run tmp (mounted as /tmp
+on Linux, $TMPDIR on macOS) and package caches; credentials hidden; git read-only; docker socket masked unless
+allow_docker is set in the spec.
 """
 
 import json
@@ -15,7 +16,30 @@ HOME = os.path.expanduser("~")
 SECRET_DIRS = [".ssh", ".gnupg", ".aws", ".kube", ".docker", ".config/gh", ".password-store", ".local/share/keyrings"]
 SECRET_FILES = [".git-credentials", ".netrc", ".claude/.credentials.json", ".pgpass", ".my.cnf"]
 # Package manager caches that stay writable (npm, maven, pip...).
-CACHE_DIRS = [".npm", ".m2", ".cache", ".gradle", ".cargo/registry"]
+CACHE_DIRS = [".npm", ".m2", ".cache", ".gradle", ".cargo/registry", "Library/Caches"]
+# What the hidden home still shows, read-only: toolchains, their variables, and what PATH reaches in it.
+TOOL_DIRS = [".local/lib", ".nvm", ".pyenv", ".rbenv", ".cargo", ".rustup", ".sdkman", ".volta", ".bun", ".deno", "go",
+             ".gitconfig", ".config/git"]  # fmt: skip
+TOOL_ENV = ["JAVA_HOME", "GOPATH", "GOROOT", "CARGO_HOME", "RUSTUP_HOME", "NVM_DIR", "PYENV_ROOT", "PNPM_HOME"]
+HANK = os.path.dirname(os.path.abspath(__file__))  # Hank's own files: the browser tool's script
+
+
+def in_home(p):
+    return p.startswith(HOME + os.sep)
+
+
+def readable_home(extra=()):
+    """The home's toolchains, shown read-only: TOOL_DIRS, TOOL_ENV, the PATH entries in the home and, for each link in
+    them, the toolchain it points to (the folder above `bin/`), plus the spec's `readable_dirs`."""
+    paths = [os.path.join(HOME, d) for d in TOOL_DIRS] + [os.environ[v] for v in TOOL_ENV if v in os.environ]
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if in_home(d) and os.path.isdir(d):
+            paths.append(d)
+            for name in os.listdir(d):  # a link elsewhere: its toolchain; a file in d itself adds nothing
+                folder = os.path.dirname(os.path.realpath(os.path.join(d, name)))
+                if folder != os.path.realpath(d):
+                    paths.append(os.path.dirname(folder) if os.path.basename(folder) == "bin" else folder)
+    return sorted({p for p in [*paths, HANK, *extra] if in_home(p) and os.path.exists(p)})
 
 
 def git_dir(wt):
@@ -33,10 +57,15 @@ def sbpl(kind, paths):
     return " ".join(f"({kind} {json.dumps(os.path.realpath(p))})" for p in paths)
 
 
-def seatbelt_argv(command, wt, tmp, extra_rw, env, allow_docker):
+def seatbelt_argv(command, wt, tmp, extra_rw, env, allow_docker, extra_ro):
     """macOS: sandbox-exec with a profile of the same policy as bubblewrap's (the run's tmp is $TMPDIR)."""
     rw = [wt, tmp, "/tmp", "/dev", *extra_rw, *(os.path.join(HOME, c) for c in CACHE_DIRS)]
-    rules = ["(version 1)", "(allow default)", "(deny file-write*)", f"(allow file-write* {sbpl('subpath', rw)})"]
+    rules = [
+        *("(version 1)", "(allow default)", f"(deny file-read* {sbpl('subpath', [HOME])})"),
+        f"(allow file-read* {sbpl('subpath', [*readable_home(extra_ro), *rw])})",
+        "(allow file-read-metadata (vnode-type DIRECTORY))",  # paths through the hidden home still resolve
+        *("(deny file-write*)", f"(allow file-write* {sbpl('subpath', rw)})"),
+    ]
     if gd := git_dir(wt):
         rules.append(f"(deny file-write* {sbpl('subpath', [gd])})")
     dirs = sbpl("subpath", [os.path.join(HOME, d) for d in SECRET_DIRS])
@@ -50,14 +79,16 @@ def seatbelt_argv(command, wt, tmp, extra_rw, env, allow_docker):
     return ["env", *envs, "/usr/bin/sandbox-exec", "-p", "\n".join(rules), "bash", "-lc", command]
 
 
-def build_argv(command, wt, tmp, extra_rw=(), env=None, allow_docker=False, extra_env=None):
+def build_argv(command, wt, tmp, extra_rw=(), env=None, allow_docker=False, extra_env=None, extra_ro=()):
     if not CFG.get("sandbox", True):
         return ["env", *[f"{k}={v}" for k, v in (extra_env or {}).items()], "bash", "-lc", command]
     if sys.platform == "darwin":
-        return seatbelt_argv(command, wt, tmp, extra_rw, {**(env or {}), **(extra_env or {})}, allow_docker)
+        return seatbelt_argv(command, wt, tmp, extra_rw, {**(env or {}), **(extra_env or {})}, allow_docker, extra_ro)
     if sys.platform != "linux":
         raise OSError(f"no sandbox on {sys.platform}: run Hank in WSL, or set sandbox: false in the config")
-    a = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", tmp, "/tmp"]
+    a = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", tmp, "/tmp", "--tmpfs", HOME]
+    for p in readable_home(extra_ro):
+        a += ["--ro-bind", p, p]
     for root in [wt, *extra_rw]:
         if os.path.exists(root):
             a += ["--bind", root, root]
@@ -80,6 +111,7 @@ def build_argv(command, wt, tmp, extra_rw=(), env=None, allow_docker=False, extr
             {os.path.realpath(x) for x in ("/run/docker.sock", "/var/run/docker.sock") if os.path.exists(x)}
         ):
             a += ["--ro-bind", "/dev/null", sock]
+    a += ["--remount-ro", HOME]  # the empty home itself takes no writes, as before it was hidden
     a += ["--unshare-pid", "--die-with-parent", "--chdir", wt, "--setenv", "TMPDIR", "/tmp"]
     for k, v in {**(env or {}), **(extra_env or {})}.items():
         a += ["--setenv", k, v]

@@ -57,7 +57,7 @@ report on stdout -> foreman reviews -> hank verdict pass|fail
 ## Features
 
 - Any task, not only code — documents, research, data analysis and media through scripts and command-line tools. Domain lessons (video, 3D, docs, data, research) are picked by `topics:` in the spec.
-- Sandboxed commands — the whole filesystem read-only except the project, the run's tmp, package caches and `writable_dirs`; credentials hidden; git read-only; Docker blocked unless `allow_docker: true` (details under Security).
+- Sandboxed commands — the whole filesystem read-only except the project, the run's tmp, package caches and `writable_dirs`; your home hidden but for its toolchains and `readable_dirs`; credentials hidden; git read-only; Docker blocked unless `allow_docker: true` (details under Security).
 - Checks gate finish — shell commands or judge checks defined in the spec; `finish` is refused while one fails.
 - Staged specs — `steps:` split a long task into steps, each with its own goal and optional checks; a finished step restarts the conversation at the next one.
 - Dynamic budget segments — when a segment's `max_steps` runs out, the checks are scored and the run gets another segment while they improve (at most 4), else it pauses for the foreman.
@@ -180,6 +180,7 @@ The foreman writes the spec in YAML, outside the work folder. Every field (one l
 - `base` — git ref to create the worktree branch from (default: HEAD). Example: `base: main`
 - `commit` — commit the changes at the end of a successful run (default: false). Example: `commit: true`
 - `writable_dirs` — extra directories writable inside the sandbox, in addition to the project and caches. Example: `writable_dirs: [/tmp/scratch]`
+- `readable_dirs` — folders of your home that the task may read, since the sandbox hides the rest of it. Example: `readable_dirs: [~/data/sales]`
 - `env` — environment variables for the task's commands (e.g. `LC_NUMERIC=C` is set by default; override with this). Example: `env: {MY_VAR: value}`
 - `allow_docker` — allow Docker inside the sandbox (default: false). Example: `allow_docker: true`
 - `judge_model` — picks one of the configured models for judge checks (default: the worker's model). Example: `judge_model: big`
@@ -256,12 +257,13 @@ is done.
 
 The local model runs commands without a human approving each step, so the worst case must stay small: a mistake or a prompt injection can only touch the project. The sandbox (bubblewrap on Linux, sandbox-exec on macOS) applies this policy:
 
-- **Writable** — the project folder, the run's tmp (mounted as `/tmp` on Linux; `$TMPDIR` on macOS, where `/tmp` is writable too), package caches (`~/.npm`, `~/.m2`, `~/.cache`, `~/.gradle`, `~/.cargo/registry`) and any `writable_dirs` from the spec
-- **Read-only** — everything else, your home included: the model can read your files
+- **Writable** — the project folder, the run's tmp (mounted as `/tmp` on Linux; `$TMPDIR` on macOS, where `/tmp` is writable too), package caches (`~/.npm`, `~/.m2`, `~/.cache`, `~/.gradle`, `~/.cargo/registry`, `~/Library/Caches` on macOS) and any `writable_dirs` from the spec
+- **Read-only** — the system, and the toolchains in your home: the folders on `PATH` and where their links lead (a pipx or uv tool, Node, Claude Code), `~/.local/lib`, `.nvm`, `.pyenv`, `.rbenv`, `.cargo`, `.rustup`, `.sdkman`, `.volta`, `.bun`, `.deno`, `~/go`, your git config, the folders named by `JAVA_HOME`, `GOPATH` and the like, and any `readable_dirs` from the spec
+- **Hidden** — the rest of your home: the model sees an empty home. Files a task needs from it go in `readable_dirs` or `context_files`
 - **Hidden** — credentials: `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/gh`, `.password-store` and `.local/share/keyrings` are masked, and `.git-credentials`, `.netrc`, `.claude/.credentials.json`, `.pgpass` and `.my.cnf` are bound to /dev/null
 - **Blocked** — writes to git (no checkout, stash or reset of anyone's work; `commit: true` commits outside the sandbox) and Docker, unless `allow_docker: true` (the docker socket is masked otherwise)
 - **A clean environment** — the task's commands get only harmless variables of yours (paths, language, toolchains such as `JAVA_HOME`, proxies and certificates) and the spec's `env`; API keys, tokens and the SSH agent's socket stay out. A variable they need goes in the spec's `env`.
-- **Not isolated** — the network is open, and the model can read the rest of your home. A hidden home is on the [roadmap](https://github.com/Fr3nky88/handy-hank/blob/main/docs/ROADMAP.md).
+- **Not isolated** — the network is open ([#3](https://github.com/Fr3nky88/handy-hank/issues/3)).
 
 Set `sandbox: false` in the config only if you accept no isolation: every command then runs with your own permissions. To report a vulnerability, see [SECURITY.md](https://github.com/Fr3nky88/handy-hank/blob/main/SECURITY.md).
 
@@ -387,7 +389,7 @@ From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
 - **Tuned on one model** (see "How Hank was tuned").
 - **What small models get wrong:** 3D geometry by hand (inkling reasoned to the reply limit without writing a file, 55 minutes over two runs), holistic refactors, edits through bash scripts with quoting problems, long reasoning when confused.
 - **The checks verify that the code works, not that it is well written.** Hank's code passed every check of the A/B but had more style issues than the foreman's own: review what you get.
-- **The sandbox does not hide your home, and the network is open** (see Security).
+- **The network is open** inside the sandbox (see Security).
 - **One request at a time:** LM Studio served one request at a time here, so parallel runs queue.
 - **The A/B's limits:** one run per cell, on small tasks; one foreman model and one local model; the warm-up context is source code read, not a real conversation. Per-task figures move a lot from run to run: read the totals, not the rows.
 
@@ -419,7 +421,7 @@ From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
 
 **What does Hank cost me in time?** It depends on your hardware and model; on one RX 6800 XT with inkling-2-mini it was the slowest arm: 5 to 8 times the foreman alone, 3 to 4 times the Haiku subagent (37.0 min vs 4.4 fresh; 25.5 vs 5.3 full).
 
-**Is it safe?** Commands run in a sandbox (bubblewrap on Linux, sandbox-exec on macOS): writes outside the project are refused, git is read-only and credential files are hidden. The model can still read the rest of your home, and the network is open; see "Security". The checks prove that the work passes them, not that it is good: review what you get.
+**Is it safe?** Commands run in a sandbox (bubblewrap on Linux, sandbox-exec on macOS): writes outside the project are refused, your home is hidden but for its toolchains, git is read-only, credential files are hidden and the commands get no API keys. The network is open; see "Security". The checks prove that the work passes them, not that it is good: review what you get.
 
 **Does it run on Windows?** Through WSL2, which is Linux: install Hank and bubblewrap inside it (`sudo apt install bubblewrap pipx`). A model server on the Windows side is reached from WSL at the host's address, or at `localhost` with WSL's mirrored networking. Not tested yet.
 

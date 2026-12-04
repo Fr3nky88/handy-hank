@@ -93,6 +93,7 @@ class Toolbox:
     def __init__(self, spec, wt, run):
         self.spec, self.wt, self.run = spec, wt, run
         self.extra_rw = [os.path.abspath(os.path.expanduser(p)) for p in spec.get("writable_dirs", [])]
+        self.extra_ro = [os.path.abspath(os.path.expanduser(p)) for p in spec.get("readable_dirs", [])]
         self.env = {k: str(v) for k, v in (spec.get("env") or {}).items()}
         self.bg = {}
 
@@ -106,6 +107,7 @@ class Toolbox:
             self.env,
             allow_docker=bool(self.spec.get("allow_docker")),
             extra_env=extra_env,
+            extra_ro=self.extra_ro,
         )
 
     def rw_roots(self):

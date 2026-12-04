@@ -1,5 +1,6 @@
 """The sandbox, for real where the machine has one (bubblewrap on Linux, sandbox-exec on macOS): writes only in the
-project, the run's tmp, package caches and `writable_dirs`; credentials hidden; git read-only for the model."""
+project, the run's tmp, package caches and `writable_dirs`; the home hidden but for its toolchains and `readable_dirs`;
+credentials hidden; git read-only for the model; no keys in the environment."""
 
 import json
 import os
@@ -27,21 +28,23 @@ def box():
         (base / d).mkdir(parents=True)
     (base / "home/.ssh/id_test").write_text("SECRET-KEY\n")
     (base / "home/.git-credentials").write_text("SECRET-TOKEN\n")
-    (base / "home/notes.txt").write_text("readable\n")
+    (base / "home/notes.txt").write_text("PRIVATE-NOTE\n")
     subprocess.run(["git", "init", "-q", str(base / "project")], check=True)
     yield base
     shutil.rmtree(base, ignore_errors=True)
 
 
-def sh(box, command):
+def sh(box, command, readable=(), path=None):
     """Run a command in the sandbox from a fresh Python with the fake home as HOME (sandbox.py reads it at import)."""
     script = (
         "import json, subprocess, sys\nfrom handyhank import sandbox\na = json.loads(sys.argv[1])\n"
         "r = subprocess.run(sandbox.build_argv(*a), cwd=a[1], capture_output=True, text=True)\n"
         "print(r.stdout + r.stderr, end='')\nsys.exit(r.returncode)"
     )
-    args = [command, str(box / "project"), str(box / "runtmp"), [str(box / "extra")], {}]
+    args = [command, str(box / "project"), str(box / "runtmp"), [str(box / "extra")], {}, False, None, list(readable)]
     env = {k: v for k, v in os.environ.items() if k != "HANDYHANK_CONFIG"} | {"HOME": str(box / "home")}
+    if path:
+        env["PATH"] = path + os.pathsep + env["PATH"]
     return subprocess.run([sys.executable, "-c", script, json.dumps(args)], env=env, capture_output=True, text=True)
 
 
@@ -62,8 +65,28 @@ def test_writes_anywhere_else_fail(box):
 
 @real
 def test_credentials_are_hidden(box):
-    r = sh(box, 'cat "$HOME/.ssh/id_test" "$HOME/.git-credentials"; cat "$HOME/notes.txt"')
-    assert "SECRET" not in r.stdout and "readable" in r.stdout, r.stdout
+    r = sh(box, 'cat "$HOME/.ssh/id_test" "$HOME/.git-credentials"', readable=[str(box / "home")])
+    assert "SECRET" not in r.stdout, r.stdout  # even with the whole home shown by the spec
+
+
+@real
+def test_the_home_is_hidden_but_its_toolchains_and_readable_dirs(box):
+    tool = box / "home/apps/mytool/bin/mytool"  # a toolchain in the home, linked from a folder on PATH
+    tool.parent.mkdir(parents=True)
+    tool.write_text("#!/bin/sh\necho tool-ran\n")
+    tool.chmod(0o755)
+    (box / "home/.local/bin").mkdir(parents=True)
+    (box / "home/.local/bin/mytool").symlink_to(tool)
+    (box / "home/.local/bin/plain").write_text("#!/bin/sh\n")  # a file on PATH does not show its parent folder
+    (box / "home/.local/share").mkdir()
+    (box / "home/.local/share/mail.txt").write_text("PRIVATE-NOTE\n")
+    (box / "home/data").mkdir()
+    (box / "home/data/table.csv").write_text("a,b\n")
+    command = 'mytool; cat "$HOME/data/table.csv"; cat "$HOME/notes.txt" "$HOME/.local/share/mail.txt" 2>/dev/null; '
+    command += 'echo home:; ls -1 "$HOME"'
+    r = sh(box, command, readable=[str(box / "home/data")], path=str(box / "home/.local/bin"))
+    assert "tool-ran" in r.stdout and "a,b" in r.stdout and "PRIVATE-NOTE" not in r.stdout, r.stdout
+    assert "notes.txt" not in r.stdout.split("home:")[1].split(), r.stdout
 
 
 @real
@@ -83,7 +106,7 @@ def test_the_macos_profile(monkeypatch, tmp_path):
     assert argv[0] == "env" and f"TMPDIR={tmp}" in argv[:i] and "A=1" in argv[:i]
     assert argv[i + 1] == "-p" and argv[i + 3 :] == ["bash", "-lc", "echo hi"]
     profile = argv[i + 2]
-    assert "(deny file-write*" in profile
+    assert "(deny file-write*" in profile and f"(deny file-read* (subpath {json.dumps(sandbox.HOME)}))" in profile
     for p in (wt, tmp, extra, os.path.join(sandbox.HOME, ".ssh"), os.path.join(sandbox.HOME, ".git-credentials")):
         assert json.dumps(os.path.realpath(p)) in profile, p
     assert "docker.sock" in profile
