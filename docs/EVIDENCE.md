@@ -10,7 +10,7 @@ does not exist yet, this file says so. Updated after every Hank run.
 | Foreman (designs, writes specs and acceptance tests, reviews) | Claude Opus 5.5 (`claude-opus-5-5`) in Claude Code (CLI) |
 | Worker (writes the code) | Inkling 2 Mini, AtomicChat "AD" build (`inkling-2-mini`): MoE 128×1.8B, GGUF IQ3_S (~3 bits per weight, 13.7 GB), vision projector on |
 | Model server | LM Studio, Vulkan backend, context loaded at 65,536 tokens (the model's max is 1M), temperature 0.2 |
-| Machine | AMD Radeon RX 6800-class GPU (Navi 21, 16 GB VRAM), AMD Ryzen 7 5800X, 64 GB RAM, Linux |
+| Machine | AMD Radeon RX 6900 XT (Sapphire Nitro+ OC, Navi 21, 16 GB VRAM), AMD Ryzen 7 5800X, 64 GB RAM, Linux |
 | Hank | built by Hank itself: each task runs with the Hank of the previous task (tasks 1-4 with the prototype or the working copy, from task 6 with a stable runner on the last good commit) |
 
 How the numbers are measured:
@@ -427,7 +427,7 @@ recent result: a grep line or the model's own wrong path read as the environment
 
 Hank was tuned almost only on inkling-2-mini. Task 16b ran the benchmark with three other models the owner had
 downloaded, to see what holds for any model and what was inkling's. Setup: LM Studio on the same machine (Radeon RX
-6800 XT, 16 GB, about 2.1 GB of it taken by the desktop), each model F16 or as downloaded, one at a time, parallel 1,
+6900 XT, 16 GB, about 2.1 GB of it taken by the desktop), each model F16 or as downloaded, one at a time, parallel 1,
 temperature 0.2 as for inkling, a separate config through `HANDYHANK_CONFIG`, the stable runner at `3ad0bac` (spark,
 minicpm), `8de5b82` (qwen) and `850f405` (qwen's two reruns), one run per task, 2026-12-03. spark ran all thirteen
 tasks; minicpm and qwen ran the six easy ones only, because the full set took about five hours with spark (owner).
@@ -496,7 +496,7 @@ have Hank or the subagent do it, then review the result and fix what is wrong. W
 
 The tasks are 9, each with hidden checks: the 8 of the bench (bugfix, feature, data, api-change, lint, video, refactor,
 3d-print) and long-chain, a module of six functions with their tests (about 300 lines, a staged spec). Hank ran
-inkling-2-mini at 64k on one RX 6800 XT. Each row records the Hank commit installed: `d2fd22a` for every Hank row in
+inkling-2-mini at 64k on one RX 6900 XT. Each row records the Hank commit installed: `d2fd22a` for every Hank row in
 the tables.
 
 The models cannot cheat:
