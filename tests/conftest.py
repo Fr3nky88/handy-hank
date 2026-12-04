@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -20,6 +21,16 @@ def reply(calls=(), content="", finish="tool_calls", completion=10):
 
 def call(name, **args):
     return {"id": f"call-{name}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+
+
+def sandbox_works():
+    """sandbox-exec on macOS, or bubblewrap that can start here (not inside another sandbox, not without user
+    namespaces): the tests of the real sandbox run only then."""
+    if sys.platform == "darwin":
+        return True
+    if sys.platform != "linux" or not shutil.which("bwrap"):
+        return False
+    return subprocess.run(["bwrap", "--ro-bind", "/", "/", "true"], capture_output=True).returncode == 0
 
 
 PAGES = {}  # GET answers of the fake server by path, such as a context endpoint (empty: Hank assumes the size)

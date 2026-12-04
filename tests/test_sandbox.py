@@ -12,10 +12,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from conftest import sandbox_works
 
 from handyhank import sandbox, tools
 
-REAL = shutil.which("bwrap") if sys.platform == "linux" else sys.platform == "darwin"
+REAL = sandbox_works()
 real = pytest.mark.skipif(not REAL, reason="no sandbox on this machine (bubblewrap on Linux, sandbox-exec on macOS)")
 
 
