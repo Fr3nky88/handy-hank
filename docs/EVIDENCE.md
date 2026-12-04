@@ -623,6 +623,11 @@ What the checks found in Hank, each fixed with a test:
   forever, and `hank resume` refused it. A run records its process id now, and `hank resume` takes over a run whose
   process is gone.
 
+The sandbox on macOS ran for real in CI (GitHub's macos-latest, Python 3.10 and 3.14): writes in the project, the
+run's tmp, `writable_dirs` and the caches work, writes elsewhere fail, credentials read as nothing, git is
+read-only; 165 tests pass on each of the four jobs (Linux and macOS, two Python versions), three skipped where the
+runner has no OpenSCAD, ffmpeg or playwright-core. No real Hank run on a Mac yet.
+
 Codex keeps MCP tools behind its tool search (`tool_search_always_defer_mcp_tools`), which is off for a model it
 does not know, such as a local one; with OpenAI's models, which need an account, this was not tried.
 
