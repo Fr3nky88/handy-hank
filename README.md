@@ -1,13 +1,27 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Fr3nky88/handy-hank/main/docs/assets/banner.svg" alt="Handy Hank: your coding agent draws the plans, Hank does the work on your own GPU">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Fr3nky88/handy-hank/actions/workflows/ci.yml"><img src="https://github.com/Fr3nky88/handy-hank/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pypi.org/project/handyhank/"><img src="https://img.shields.io/pypi/v/handyhank?label=pypi&color=blue" alt="PyPI version"></a>
+  <a href="https://pypi.org/project/handyhank/"><img src="https://img.shields.io/pypi/pyversions/handyhank?color=blue" alt="Python versions"></a>
+  <img src="https://img.shields.io/badge/platform-linux%20%7C%20macos-lightgrey" alt="Platforms: Linux, macOS">
+  <a href="https://github.com/Fr3nky88/handy-hank/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT"></a>
+  <a href="https://github.com/Fr3nky88/handy-hank/stargazers"><img src="https://img.shields.io/github/stars/Fr3nky88/handy-hank?color=yellow" alt="GitHub stars"></a>
+</p>
+
 # Handy Hank
 
-Your coding agent draws the plans. Hank does the work.
+**Your coding agent draws the plans. Hank does the work.** A local model runs the task inside a sandbox, checks its own
+work against the spec's checks and reports back; your agent spends its tokens only on the design and the review.
 
-[![CI](https://github.com/Fr3nky88/handy-hank/actions/workflows/ci.yml/badge.svg)](https://github.com/Fr3nky88/handy-hank/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/handyhank)](https://pypi.org/project/handyhank/)
-![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
-![Platforms: Linux, macOS](https://img.shields.io/badge/platform-linux%20%7C%20macos-lightgrey)
-![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-blue)
+```sh
+pipx install handyhank                                               # the worker
+claude plugin install handy-hank --marketplace Fr3nky88/handy-hank   # the skill and the MCP server for Claude Code
+```
+
+Codex, Copilot CLI, Gemini CLI and OpenCode work too ([Using Hank from your coding agent](#using-hank-from-your-coding-agent)).
 
 ## Contents
 
@@ -28,6 +42,7 @@ Your coding agent draws the plans. Hank does the work.
 - [Tips](#tips)
 - [FAQ](#faq)
 - [Contributing](#contributing)
+- [Star history](#star-history)
 - [License](#license)
 - [Acknowledgements](#acknowledgements)
 
@@ -53,6 +68,12 @@ local model server (LM Studio, llama.cpp, Ollama, vLLM)
         v
 report on stdout -> foreman reviews -> hank verdict pass|fail
 ```
+
+What the foreman reads at the end, from a real run of the small model on one RX 6800 XT:
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Fr3nky88/handy-hank/main/docs/assets/run.svg" alt="The output of hank run slugify.yml: status done after 7 steps and 1.5 minutes, the model's summary, the tests check OK and the new files" width="850">
+</p>
 
 ## Features
 
@@ -428,6 +449,12 @@ From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
 ## Contributing
 
 See [CONTRIBUTING.md](https://github.com/Fr3nky88/handy-hank/blob/main/CONTRIBUTING.md) — setup, rules, lessons, bug reports and a pull request checklist.
+
+## Star history
+
+<a href="https://star-history.com/#Fr3nky88/handy-hank&Date">
+  <img src="https://api.star-history.com/svg?repos=fr3nky88%2Fhandy-hank&type=Date" alt="Star history of Handy Hank" width="600">
+</a>
 
 ## License
 

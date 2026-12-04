@@ -632,6 +632,11 @@ run's tmp, `writable_dirs` and the caches work, writes elsewhere fail, credentia
 read-only; 165 tests pass on each of the four jobs (Linux and macOS, two Python versions), three skipped where the
 runner has no OpenSCAD, ffmpeg or playwright-core. No real Hank run on a Mac yet.
 
+The hidden home (1.1.0) was checked the same way: real tests on Linux and on macOS in CI (a private file and its
+name hidden, a toolchain linked from `PATH` runs, `readable_dirs` readable, credentials hidden even with the whole
+home in `readable_dirs`, writes to the home refused), and one real task with the local model inside the sandbox:
+8 steps, 0.5 minutes, tests green, `node` and `git` working.
+
 Codex keeps MCP tools behind its tool search (`tool_search_always_defer_mcp_tools`), which is off for a model it
 does not know, such as a local one; with OpenAI's models, which need an account, this was not tried.
 

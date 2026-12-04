@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="Handy Hank: your coding agent draws the plans, Hank does the work">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f172a"/><stop offset="1" stop-color="#1e1b4b"/></linearGradient></defs>
+<rect width="1200" height="340" rx="24" fill="url(#bg)"/>
+<rect x="60" y="48" width="76" height="76" rx="18" fill="#f59e0b"/>
+<path d="M80 70 v32 M80 86 h18 M98 70 v32 M106 70 v32 M106 86 h12 M118 70 v32" stroke="#0f172a" stroke-width="7" stroke-linecap="round" fill="none"/>
+<text x="160" y="104" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="64" font-weight="800" fill="#f8fafc">Handy Hank</text>
+<text x="60" y="172" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="27" fill="#cbd5e1">Your coding agent draws the plans. <tspan fill="#fbbf24" font-weight="700">Hank does the work</tspan> on your own GPU.</text>
+<rect x="60" y="214" width="180" height="66" rx="16" fill="#8b5cf6" fill-opacity="0.16" stroke="#8b5cf6" stroke-width="2"/>
+<text x="150.0" y="243" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#f8fafc">Your agent</text>
+<text x="150.0" y="265" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#cbd5e1">Claude Code, Codex...</text>
+<path d="M248 247 h15 m-7 -6 l7 6 l-7 6" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="277" y="214" width="180" height="66" rx="16" fill="#3b82f6" fill-opacity="0.16" stroke="#3b82f6" stroke-width="2"/>
+<text x="367.0" y="243" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#f8fafc">spec.yml</text>
+<text x="367.0" y="265" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#cbd5e1">goal + checks</text>
+<path d="M465 247 h15 m-7 -6 l7 6 l-7 6" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="494" y="214" width="230" height="66" rx="16" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-width="2"/>
+<text x="609.0" y="243" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#f8fafc">Hank</text>
+<text x="609.0" y="265" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#cbd5e1">local model, sandbox</text>
+<path d="M732 247 h15 m-7 -6 l7 6 l-7 6" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="761" y="214" width="160" height="66" rx="16" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-width="2"/>
+<text x="841.0" y="243" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#f8fafc">checks</text>
+<text x="841.0" y="265" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#cbd5e1">must pass</text>
+<path d="M929 247 h15 m-7 -6 l7 6 l-7 6" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="958" y="214" width="170" height="66" rx="16" fill="#ec4899" fill-opacity="0.16" stroke="#ec4899" stroke-width="2"/>
+<text x="1043.0" y="243" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#f8fafc">report</text>
+<text x="1043.0" y="265" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#cbd5e1">you review</text>
+<text x="60" y="314" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" fill="#94a3b8">Any task · any OpenAI-compatible local model · sandboxed on Linux and macOS · MIT</text>
+</svg>
