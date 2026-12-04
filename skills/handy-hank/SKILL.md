@@ -20,6 +20,8 @@ result passed the same hidden checks, delegated or not (docs/EVIDENCE.md, "The A
   more deep in a long one.
 - **What you save is the code you do not write.** A spec that spells the code out costs what writing it does: on a
   refactor whose spec described each function, the foreman's output fell only 4-11%.
+- **Not a long text whose every claim you must check.** On a README of 412 lines (one task measured) the spec, its
+  checker and the review of the facts cost the foreman as many tokens as Hank generated.
 - **Hank is slower:** 5 to 8 times the foreman's own time on these tasks. Run it in the background and do something
   else meanwhile, or delegate when time does not matter.
 - **Data that must not leave this machine:** Hank's model runs here, so the data need not pass through you. Describe
@@ -42,7 +44,8 @@ result passed the same hidden checks, delegated or not (docs/EVIDENCE.md, "The A
    ```
 
    Optional fields:
-   - `steps:` splits a long task into steps, each with its own `goal` and `checks`, done one at a time.
+   - `steps:` splits a long task into steps, each with its own `goal` and `checks`, done one at a time. Hank sees
+     only the first line of a later step's goal, so make that line a summary of the step.
    - `outputs:` lists files that must exist and not be empty.
    - `context_files:` lists files to show Hank at the start.
    - `topics:` picks lessons, such as `video`, `3d`, `data`, `docs` or `research`.

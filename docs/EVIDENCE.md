@@ -48,6 +48,7 @@ How the numbers are measured:
 | 14 | judge checks (A); `hank verdict` and `hank stats --card` (B); field fixes: state before the baseline checks, a cut reply keeps its draft, only progress resets the reading block, a cut read ends with an outline (C) (a stopped unstaged attempt at A, then staged specs of 3, 2 and 3 steps) | 282 | 132 | 6.45M / 195k | 108 tests green; every step closed with `finish` | A: a failing judge skipped the next judge check, `judge()` and `image_url()` shortened; B: `card()` and `cmd_stats` shortened; C: the outline code rewritten shorter, the outline of a `read_file` only on a first read |
 | 15 | tools by task type (`@tool(topics=...)`, `pick()`, the spec's `tools:`), a resumed run saved at once, a budget extension saved at once (staged spec, 4 steps; the removals before it by the foreman) | 88 | 20 | 1.19M / 26k | 119 tests green; every step closed with `finish`; no steer | none (kept as is) |
 | R | release cleanup: an unknown context size reported once (anomaly `context`), no state defaults for runs saved by older versions, `Agent.turn` split into short methods (3 stages; the model was loaded at 32k instead of 64k, so the reply room was 8,192) | 130 | 88 | 2.88M / 123k | 142 tests green; stage A needed 4 foreman notes and two resumes after cut replies (77 steps for a change of about 10 lines), stage B none (13 steps), stage C paused at its 40-step limit with every check green but the size guide | two one-use helpers put back inline, a plainer reply-room line, the warning keyed by server and model; a pause cause that outlived its pause (a resumed run ended `done` with `cause: model`), seen in stage A's events and fixed with a test |
+| README | README and CONTRIBUTING from the sources (staged spec of 3 steps; a checker of the sections, links, YAML blocks, commands, config and spec keys, and every number with % or $ against EVIDENCE; one question on the later steps' titles, one interruption) | 168 | 118 | 4.76M / 58k | every check passed; closed with `finish` | 24 corrections of what no check could see: the sandbox "hides the home" (it is read-only), `hank say` "on a finished run" (refused), `hank status` "one line", a check timeout maximum that does not exist, `bench/ab.py` "needs an API key", `model: local-model` in the quickstart, the bench task descriptions, repeated paragraphs |
 
 ## Per-run data (how the worker model behaves)
 
@@ -698,6 +699,7 @@ A plain task saves 2,694 characters (44%), about 700 tokens, on every request: a
 |---|---|---|---|---|---|
 | 5 | model profiles | not measured yet | not measured yet | 2.13M read / 136k generated, 67 min | |
 | 6 | foreman messages, events, watch | not measured yet | not measured yet | 2.82M read / 231k generated, 121 min | |
+| README | README and CONTRIBUTING | not run | $5.32 in 4 windows (spec and checker, an answer, a resume, the review): 59,815 output tokens, 10.2M cache reads (about 345k tokens a call), 262k cache writes, $1.30 of them the first call after 4 idle hours | 4.76M read / 58k generated, 118 min | none: the foreman wrote as many tokens as Hank |
 
 Tasks 5 and 6 can be replayed as they are: fixed starting commit, acceptance tests in the repo. Tasks 1-4 had no
 acceptance tests of this kind and are not replayed.
@@ -739,5 +741,7 @@ Measured in the A/B (above), with Opus 5.5 as the foreman and inkling-2-mini as 
 - **Long-chain, the one task whose result is much longer than its description:** 7.0-18.5% less, with the
   foreman's output tokens halved.
 
-Hank's work is free to run but 5-8 times slower. The README claims no more than this. A replay of tasks 5 and 6
+Hank's work is free to run but 5-8 times slower. The README claims no more than this.
+
+The first real task measured after the A/B, the README (row above), adds a limit: its result was long (412 lines), yet the foreman's own output (59,815 tokens: the spec and its checker, then 24 factual corrections in review) matched what Hank generated (58,472). Documentation dense with facts is where a small model's errors cost the most review; the checks caught the structure and every number, not a wrong claim about the sandbox. A replay of tasks 5 and 6
 ("Saving on the paid foreman, per task") would add larger, real tasks.
