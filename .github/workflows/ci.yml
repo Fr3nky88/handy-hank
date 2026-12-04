@@ -11,6 +11,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         python: ["3.10", "3.14"]
+        exclude:  # macOS runners are scarce: the sandbox there is tested on one Python, both run on Linux
+          - os: macos-latest
+            python: "3.10"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

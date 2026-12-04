@@ -66,6 +66,8 @@ sandbox, run `hank doctor`: it probes the model and checks the machine, with a f
    - Exit code 0: done.
    - Exit code 3: paused for you. This happens on a question, at the end of the step budget, on a stall or on a
      server error. The report says why and what you can do.
+   - If the model server is down (the report says MODEL SERVER ERROR, or `hank doctor` fails on the model), ask the
+     user whether to wait for it and resume, or to do the task yourself.
    - `hank watch <id>` follows a run.
 3. If the run is paused, reply with `hank resume <id> "your answer or instructions"`.
 4. Review what the checks cannot see: read `git diff` for scope, files the task did not ask for, and behaviour.
