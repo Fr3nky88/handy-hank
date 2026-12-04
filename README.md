@@ -227,11 +227,11 @@ commands. The same repository serves every agent below.
 
 | agent | install | checked |
 |---|---|---|
-| Claude Code | `claude plugin install handy-hank --marketplace Fr3nky88/handy-hank` in a terminal; in a session, `/plugin marketplace add Fr3nky88/handy-hank`, then `/plugin install handy-hank@handy-hank` | used for every measurement in this README; the one-command install checked from a local copy |
-| Codex CLI | `codex plugin marketplace add Fr3nky88/handy-hank`, then `codex plugin add handy-hank@handy-hank` | installed from a local copy: the skill and the MCP server are registered |
+| Claude Code | `claude plugin install handy-hank --marketplace Fr3nky88/handy-hank` in a terminal; in a session, `/plugin marketplace add Fr3nky88/handy-hank`, then `/plugin install handy-hank@handy-hank` | used for every measurement in this README; a whole task run through `hank mcp`; the one-command install checked from a local copy |
+| Codex CLI | `codex plugin marketplace add Fr3nky88/handy-hank`, then `codex plugin add handy-hank@handy-hank` | installed from a local copy; Codex 0.174 connects to `hank mcp`. With a local model Codex hides MCP tools behind its tool search, so the model used Hank through the CLI; not tried with an OpenAI model |
 | GitHub Copilot CLI | `copilot plugin marketplace add Fr3nky88/handy-hank`, then `copilot plugin install handy-hank@handy-hank` | installed from a local copy: the skill and the MCP server are registered |
 | Gemini CLI | `gemini extensions install https://github.com/Fr3nky88/handy-hank` | the extension validates |
-| OpenCode | copy `skills/handy-hank` to `~/.config/opencode/skills/` and add the server below to `~/.config/opencode/opencode.json` | OpenCode lists the server |
+| OpenCode | copy `skills/handy-hank` to `~/.config/opencode/skills/` and add the server below to `~/.config/opencode/opencode.json` | a whole task run through `hank mcp`, with a local model as OpenCode's own |
 | any other agent | the CLI through its shell, or `hank mcp` as a stdio MCP server | |
 
 OpenCode's MCP block:

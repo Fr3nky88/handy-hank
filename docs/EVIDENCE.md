@@ -596,6 +596,40 @@ Limits:
 
 The rule for the foreman, from these numbers, is in `skills/handy-hank/SKILL.md` ("When to delegate").
 
+## Integrations: the plugin, `hank mcp` and other agents (2026-12-04)
+
+No account for agents other than Claude Code was available, so each was checked as far as it goes without one:
+installed from a local copy of the repository in a throwaway home, and, where the agent can use a local model, run
+with inkling-2-mini through LM Studio as its own model.
+
+| agent | what was checked | result |
+|---|---|---|
+| Claude Code 2.1.336 | `claude plugin validate`; the one-command install; a task run only through the MCP tools (`claude -p`, no Bash, no edits) | valid (the optional icon missing); installed; done in 6 turns and 901 output tokens: the foreman started the run, waited, read the summary |
+| Codex CLI 0.174 | the marketplace and the plugin installed; the MCP handshake; a tool call with a local model | skill and server registered; handshake fine after a fix (below); the model could not see the tools and used Hank through the CLI |
+| Copilot CLI 1.0.120 | the marketplace and the plugin installed | skill and server registered |
+| Gemini CLI 0.72 | `gemini extensions validate` | valid |
+| OpenCode 1.19.6 | the documented MCP block; a whole task through `hank_run` and `hank_wait` with a local model | done, the file right |
+| DeepSeek Harness 0.2.2-rc.5 | nothing: a developer preview, its MCP configuration fields are not documented | not supported yet |
+
+What the checks found in Hank, each fixed with a test:
+- **A malformed check crashed `hank run`.** Claude Code wrote `checks: [- grep -q hi hello.txt]`; Hank failed with a
+  traceback after creating the run folder, and the foreman retried with a fixed spec. A check without a name and a
+  command is now refused with one message before any setup.
+- **`hank status` wrote to the run.** Codex runs MCP servers in its own sandbox, read-only here, and the status
+  failed: the run's log was opened for appending and `hank report` rewrote report.md. Both only read now.
+- **Codex dropped the answer to `server/discover`**: it had no `ttlMs` and `cacheScope`, which the 2026-07-28
+  examples carry. With them, the handshake goes on to `tools/list`.
+- **A run killed without a pause could not be resumed**: the session that ran Hank closed, the state said "running"
+  forever, and `hank resume` refused it. A run records its process id now, and `hank resume` takes over a run whose
+  process is gone.
+
+Codex keeps MCP tools behind its tool search (`tool_search_always_defer_mcp_tools`), which is off for a model it
+does not know, such as a local one; with OpenAI's models, which need an account, this was not tried.
+
+`hank mcp` itself was written by the foreman, not by Hank: its spec had to carry the protocol, so it was as long as the
+code (the A/B's rule: a spec that spells the code out saves little), and Hank's run had spent 33 minutes and two
+replies of about 12,000 reasoning tokens on the 20 lines of `--background` before the session ended.
+
 ## A working method learned from Opus and Haiku (2026-12-04)
 
 The A/B (above) put Hank next to Claude Code on the same tasks. Opus alone and the Haiku subagent closed them in 2-5
