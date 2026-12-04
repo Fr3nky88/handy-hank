@@ -205,8 +205,8 @@ checks: [{name: all-tests, cmd: python3 -m unittest -q}]   # run when the last s
 
 | Command | What it does |
 |---|---|
-| `hank run spec.yml` | Start a task; prints the report at the end |
-| `hank resume <id> [answer]` | Resume a task paused on a question (or with `--answer-file FILE`) |
+| `hank run spec.yml [--background]` | Start a task; prints the report at the end, or with `--background` the run id at once while the run goes on detached |
+| `hank resume <id> [answer]` | Resume a task paused on a question (or with `--answer-file FILE`); `--background` as for run |
 | `hank say <id> [text]` | Queue a note for a running task, or `--stop` to stop it (a resumable pause); refused once the run has ended |
 | `hank verdict <id> pass\|fail [note]` | Record the foreman's verdict on a run after reviewing it |
 | `hank report <id>` | Print the full report of a run (stdout) |
@@ -216,16 +216,35 @@ checks: [{name: all-tests, cmd: python3 -m unittest -q}]   # run when the last s
 | `hank lesson <topic> <text...>` | Add a lesson for a topic (e.g. `video`, `3d`) to the system prompt |
 | `hank stats [--json] [--card] [ids...]` | Numbers per run; `--card` prints one row per model |
 | `hank cost [--since SINCE] [--until UNTIL] [--json] [paths...]` | Token usage in the foreman's session logs (each API call once); defaults to the newest Claude Code session of the current folder |
+| `hank mcp` | An MCP server on stdio over these commands, for agents that call tools (see "Using Hank from your coding agent") |
 
 ## Using Hank from your coding agent
 
-The skill in `skills/handy-hank/` teaches your agent when to delegate and how to write specs. Copy that folder into the agent's skills folder — for example `~/.claude/skills/` for Claude Code:
+Install Hank first (see the Quickstart). The plugin then gives your agent two things: the skill, which says when to
+delegate and how to write a spec, and the MCP server `hank mcp`, for agents that call tools rather than shell
+commands. The same repository serves every agent below.
 
-```sh
-cp -r skills/handy-hank ~/.claude/skills/handy-hank
+| agent | install | checked |
+|---|---|---|
+| Claude Code | `/plugin marketplace add Fr3nky88/handy-hank`, then `/plugin install handy-hank@handy-hank` | used for every measurement in this README |
+| Codex CLI | `codex plugin marketplace add Fr3nky88/handy-hank`, then `codex plugin add handy-hank@handy-hank` | installed from a local copy: the skill and the MCP server are registered |
+| GitHub Copilot CLI | `copilot plugin marketplace add Fr3nky88/handy-hank`, then `copilot plugin install handy-hank@handy-hank` | installed from a local copy: the skill and the MCP server are registered |
+| Gemini CLI | `gemini extensions install https://github.com/Fr3nky88/handy-hank` | the extension validates |
+| OpenCode | copy `skills/handy-hank` to `~/.config/opencode/skills/` and add the server below to `~/.config/opencode/opencode.json` | OpenCode lists the server |
+| any other agent | the CLI through its shell, or `hank mcp` as a stdio MCP server | |
+
+OpenCode's MCP block:
+
+```json
+{"mcp": {"servers": {"hank": {"type": "local", "command": ["hank", "mcp"]}}}}
 ```
 
-Any agent that runs shell commands can use the CLI directly; the skill only makes delegation automatic and consistent. The foreman writes the spec, reviews the report and records the verdict — Hank never decides what to do or whether it is done.
+A call such as `hank_wait` can take minutes. The plugin asks for a 600-second timeout where the agent reads one; Codex
+uses its own default of 60 seconds unless you set `tool_timeout_sec` under `[mcp_servers.hank]` in
+`~/.codex/config.toml`.
+
+The foreman writes the spec, reviews the report and records the verdict; Hank never decides what to do or whether it
+is done.
 
 ## Security
 

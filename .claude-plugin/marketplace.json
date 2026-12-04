@@ -1,0 +1,5 @@
+{
+  "name": "handy-hank",
+  "owner": {"name": "Fr3nky88"},
+  "plugins": [{"name": "handy-hank", "source": "./", "description": "Delegate work to Hank, a coding agent that runs a local LLM on your machine, then review what it did."}]
+}
