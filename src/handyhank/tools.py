@@ -33,10 +33,21 @@ CHROMES = ("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-bro
 
 
 HANK_ONLY_ENV = ("PYTHONPATH", "PYTHONHOME")  # Hank's own interpreter settings must not leak into the task
+# In the sandbox the task's commands get only these of the caller's variables (and LC_*): no keys, tokens or agent
+# sockets. The spec's `env` adds any other.
+SAFE_ENV = {
+    *("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TZ"),
+    *("JAVA_HOME", "GOPATH", "GOROOT", "CARGO_HOME", "RUSTUP_HOME", "NVM_DIR", "PYENV_ROOT", "PNPM_HOME", "NODE_PATH"),
+    *("VIRTUAL_ENV", "CONDA_PREFIX", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"),
+    *("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS"),
+    *("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"),
+}
 
 
-def task_env(extra=None):
-    env = {k: v for k, v in os.environ.items() if k not in HANK_ONLY_ENV}
+def task_env(extra=None, sandbox=False):
+    """The environment of the task's commands; in the sandbox, only the caller's harmless variables."""
+    keep = [k for k in os.environ if k not in HANK_ONLY_ENV and (not sandbox or k in SAFE_ENV or k.startswith("LC_"))]
+    env = {k: os.environ[k] for k in keep}
     return {**env, "CI": "true", "NG_CLI_ANALYTICS": "false", "LC_NUMERIC": "C", **(extra or {})}
 
 
@@ -147,7 +158,7 @@ class Toolbox:
         The system is read-only except the project, /tmp and package caches; no credentials.
         """
         timeout = min(int(timeout or 600), 1800)
-        env = task_env(self.env)
+        env = task_env(self.env, CFG.get("sandbox", True))
         argv = self._argv(command)
         try:
             r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env, cwd=self.wt)
@@ -183,7 +194,7 @@ class Toolbox:
         n = len(self.bg) + 1
         logp = os.path.join(self.run.tmp, f"bg-{n}.log")
         f = open(logp, "w")  # noqa: SIM115
-        env = task_env(self.env)
+        env = task_env(self.env, CFG.get("sandbox", True))
         p = subprocess.Popen(self._argv(command), stdout=f, stderr=subprocess.STDOUT, cwd=self.wt, env=env)
         self.bg[n] = {"p": p, "log": logp, "pos": 0}
         time.sleep(min(int(wait or 5), 120))
@@ -246,7 +257,8 @@ class Toolbox:
         chrome = next((c for c in CHROMES if os.path.exists(c)), "")
         cmd = "node " + shlex.quote(os.path.join(PKG_DIR, "lib", "browser.cjs")) + " " + shlex.quote(json.dumps(req))
         argv = self._argv(cmd, {"NODE_PATH": os.path.dirname(pw), "CHROME": chrome})
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=240, cwd=self.wt)
+        env = task_env(self.env, CFG.get("sandbox", True))
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=240, cwd=self.wt, env=env)
         try:
             o = json.loads(r.stdout)
         except ValueError:

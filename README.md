@@ -260,7 +260,8 @@ The local model runs commands without a human approving each step, so the worst 
 - **Read-only** — everything else, your home included: the model can read your files
 - **Hidden** — credentials: `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/gh`, `.password-store` and `.local/share/keyrings` are masked, and `.git-credentials`, `.netrc`, `.claude/.credentials.json`, `.pgpass` and `.my.cnf` are bound to /dev/null
 - **Blocked** — writes to git (no checkout, stash or reset of anyone's work; `commit: true` commits outside the sandbox) and Docker, unless `allow_docker: true` (the docker socket is masked otherwise)
-- **Not isolated** — the network is open, and the task's commands inherit your environment variables, API keys included: start Hank from a shell without secrets you would not show the model. A hidden home and a clean environment are on the [roadmap](https://github.com/Fr3nky88/handy-hank/blob/main/docs/ROADMAP.md).
+- **A clean environment** — the task's commands get only harmless variables of yours (paths, language, toolchains such as `JAVA_HOME`, proxies and certificates) and the spec's `env`; API keys, tokens and the SSH agent's socket stay out. A variable they need goes in the spec's `env`.
+- **Not isolated** — the network is open, and the model can read the rest of your home. A hidden home is on the [roadmap](https://github.com/Fr3nky88/handy-hank/blob/main/docs/ROADMAP.md).
 
 Set `sandbox: false` in the config only if you accept no isolation: every command then runs with your own permissions. To report a vulnerability, see [SECURITY.md](https://github.com/Fr3nky88/handy-hank/blob/main/SECURITY.md).
 
@@ -386,7 +387,7 @@ From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
 - **Tuned on one model** (see "How Hank was tuned").
 - **What small models get wrong:** 3D geometry by hand (inkling reasoned to the reply limit without writing a file, 55 minutes over two runs), holistic refactors, edits through bash scripts with quoting problems, long reasoning when confused.
 - **The checks verify that the code works, not that it is well written.** Hank's code passed every check of the A/B but had more style issues than the foreman's own: review what you get.
-- **The sandbox does not hide your home or your environment variables** (see Security).
+- **The sandbox does not hide your home, and the network is open** (see Security).
 - **One request at a time:** LM Studio served one request at a time here, so parallel runs queue.
 - **The A/B's limits:** one run per cell, on small tasks; one foreman model and one local model; the warm-up context is source code read, not a real conversation. Per-task figures move a lot from run to run: read the totals, not the rows.
 
@@ -418,7 +419,7 @@ From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
 
 **What does Hank cost me in time?** It depends on your hardware and model; on one RX 6800 XT with inkling-2-mini it was the slowest arm: 5 to 8 times the foreman alone, 3 to 4 times the Haiku subagent (37.0 min vs 4.4 fresh; 25.5 vs 5.3 full).
 
-**Is it safe?** Commands run in a sandbox (bubblewrap on Linux, sandbox-exec on macOS): writes outside the project are refused, git is read-only and credential files are hidden. The model can still read the rest of your home and your environment variables, and the network is open; see "Security". The checks prove that the work passes them, not that it is good: review what you get.
+**Is it safe?** Commands run in a sandbox (bubblewrap on Linux, sandbox-exec on macOS): writes outside the project are refused, git is read-only and credential files are hidden. The model can still read the rest of your home, and the network is open; see "Security". The checks prove that the work passes them, not that it is good: review what you get.
 
 **Does it run on Windows?** Through WSL2, which is Linux: install Hank and bubblewrap inside it (`sudo apt install bubblewrap pipx`). A model server on the Windows side is reached from WSL at the host's address, or at `localhost` with WSL's mirrored networking. Not tested yet.
 

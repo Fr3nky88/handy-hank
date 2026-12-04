@@ -10,11 +10,10 @@ issue for it. Reports are handled for the latest release.
 Hank runs the local model's commands without a person approving each one, so the sandbox (bubblewrap on Linux,
 sandbox-exec on macOS) keeps the worst case small: writes only in the project, the run's tmp, package caches and the
 spec's `writable_dirs`; known credential files hidden; git read-only; the Docker socket blocked unless the spec allows
-it. Details in the README, "Security".
+it; the commands get only harmless environment variables, no keys or tokens. Details in the README, "Security".
 
 Known gaps, each an open issue:
-- the model can read the rest of your home and the environment variables of the shell that started Hank, API keys
-  included ([#1](https://github.com/Fr3nky88/handy-hank/issues/1));
+- the model can read the rest of your home ([#1](https://github.com/Fr3nky88/handy-hank/issues/1));
 - the network is open ([#3](https://github.com/Fr3nky88/handy-hank/issues/3)).
 
-Until they are closed, start Hank from a shell without secrets you would not show the model.
+Until they are closed, keep secrets you would not show the model out of files in your home.

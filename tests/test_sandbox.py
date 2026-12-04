@@ -8,10 +8,11 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from handyhank import sandbox
+from handyhank import sandbox, tools
 
 REAL = shutil.which("bwrap") if sys.platform == "linux" else sys.platform == "darwin"
 real = pytest.mark.skipif(not REAL, reason="no sandbox on this machine (bubblewrap on Linux, sandbox-exec on macOS)")
@@ -95,3 +96,22 @@ def test_no_sandbox_on_other_systems(monkeypatch):
     monkeypatch.setitem(sandbox.CFG, "sandbox", True)
     with pytest.raises(OSError, match="sandbox: false"):
         sandbox.build_argv("echo hi", "C:/project", "C:/tmp")
+
+
+def test_in_the_sandbox_the_commands_get_no_keys(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "SECRET-ENV")
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/run/user/1000/agent")
+    monkeypatch.setenv("LC_ALL", "C.UTF-8")
+    env = tools.task_env({"MINE": "set by the spec"}, sandbox=True)
+    assert "OPENAI_API_KEY" not in env and "SSH_AUTH_SOCK" not in env
+    assert env["MINE"] == "set by the spec" and env["LC_ALL"] == "C.UTF-8" and env["PATH"] == os.environ["PATH"]
+    assert tools.task_env(sandbox=False)["OPENAI_API_KEY"] == "SECRET-ENV"  # no sandbox: the user's own permissions
+
+
+@real
+def test_a_command_in_the_sandbox_does_not_see_a_key(box, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "SECRET-ENV")
+    monkeypatch.setitem(sandbox.CFG, "sandbox", True)
+    toolbox = tools.Toolbox({"env": {"MINE": "ok"}}, str(box / "project"), SimpleNamespace(tmp=str(box / "runtmp")))
+    out = toolbox.bash("echo key=$OPENAI_API_KEY mine=$MINE")
+    assert "SECRET" not in out and "mine=ok" in out, out
