@@ -6,19 +6,31 @@ build-backend = "setuptools.build_meta"
 name = "handyhank"
 version = "1.0.0"
 description = "Your coding agent draws the plans; Hank does the work — a local LLM executes tasks inside a sandbox while the foreman designs and inspects."
+readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 authors = [{name = "Handy Hank contributors"}]
-keywords = ["llm", "local-model", "agent", "sandbox"]
+keywords = ["llm", "local-model", "agent", "sandbox", "mcp", "lm-studio", "claude-code"]
 classifiers = [
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Software Development",
 ]
 dependencies = ["PyYAML>=6.0"]
+
+[project.urls]
+Homepage = "https://github.com/Fr3nky88/handy-hank"
+Repository = "https://github.com/Fr3nky88/handy-hank"
+Issues = "https://github.com/Fr3nky88/handy-hank/issues"
+Changelog = "https://github.com/Fr3nky88/handy-hank/releases"
 
 [project.optional-dependencies]
 images = ["Pillow>=10.0"]

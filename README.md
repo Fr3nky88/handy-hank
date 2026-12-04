@@ -75,13 +75,13 @@ report on stdout -> foreman reviews -> hank verdict pass|fail
 
 ## Quickstart
 
-1. Install Hank (not on PyPI):
+1. Install Hank:
 
    ```sh
-   pipx install git+https://github.com/Fr3nky88/handy-hank
+   pipx install handyhank        # or: uv tool install handyhank
    ```
 
-   or from a clone of the repository: `pip install .`
+   or the latest code from GitHub: `pipx install git+https://github.com/Fr3nky88/handy-hank`
 
 2. Start a model server such as LM Studio and load a model that supports tool calling. LM Studio's endpoint is `http://localhost:1234/v1/chat/completions`, the package default.
 
@@ -256,7 +256,7 @@ The local model runs commands without a human approving each step, so the worst 
 - **Read-only** — everything else, your home included: the model can read your files
 - **Hidden** — credentials: `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/gh`, `.password-store` and `.local/share/keyrings` are masked, and `.git-credentials`, `.netrc`, `.claude/.credentials.json`, `.pgpass` and `.my.cnf` are bound to /dev/null
 - **Blocked** — writes to git (no checkout, stash or reset of anyone's work; `commit: true` commits outside the sandbox) and Docker, unless `allow_docker: true` (the docker socket is masked otherwise)
-- **Not isolated** — the network is open, and the task's commands inherit your environment variables, API keys included: start Hank from a shell without secrets you would not show the model. A hidden home and a clean environment are on the [roadmap](docs/ROADMAP.md).
+- **Not isolated** — the network is open, and the task's commands inherit your environment variables, API keys included: start Hank from a shell without secrets you would not show the model. A hidden home and a clean environment are on the [roadmap](https://github.com/Fr3nky88/handy-hank/blob/main/docs/ROADMAP.md).
 
 Set `sandbox: false` in the config only if you accept no isolation: every command then runs with your own permissions.
 
@@ -392,12 +392,12 @@ From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) — setup, rules, lessons, bug reports and a pull request checklist.
+See [CONTRIBUTING.md](https://github.com/Fr3nky88/handy-hank/blob/main/CONTRIBUTING.md) — setup, rules, lessons, bug reports and a pull request checklist.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/Fr3nky88/handy-hank/blob/main/LICENSE).
 
 ## Acknowledgements
 
-Ideas taken from, or tested against Hank's runs because of, other harnesses: OpenHands (stall detection and its thresholds), SWE-agent (a syntax check on edits; collapsing old tool outputs, on the [roadmap](docs/ROADMAP.md)), Codex (a short final summary), Aider (whitespace-tolerant edits, tested and not needed) and mini-swe-agent (one action per reply, tested). The trajectories of Claude Opus and Haiku in Claude Code gave the working method of Hank's small-model lesson.
+Ideas taken from, or tested against Hank's runs because of, other harnesses: OpenHands (stall detection and its thresholds), SWE-agent (a syntax check on edits; collapsing old tool outputs, on the [roadmap](https://github.com/Fr3nky88/handy-hank/blob/main/docs/ROADMAP.md)), Codex (a short final summary), Aider (whitespace-tolerant edits, tested and not needed) and mini-swe-agent (one action per reply, tested). The trajectories of Claude Opus and Haiku in Claude Code gave the working method of Hank's small-model lesson.
