@@ -14,14 +14,15 @@ Measured on 9 tasks with Claude Opus 5.5 as the foreman and inkling-2-mini, a sm
 result passed the same hidden checks, delegated or not (docs/EVIDENCE.md, "The A/B"):
 
 - **Delegate work whose result is much longer than its description.** On the largest task (a module of six functions
-  with its tests, about 300 lines) the foreman wrote half the output tokens and paid 7-19% less than doing it itself.
-- **Make small changes yourself.** For a fix of a few lines, the spec, the wait and the review cost more than the fix:
-  a small bug fix cost 27-49% more delegated. Over the 9 tasks, delegating cost 30% more from a fresh session and 3%
-  more deep in a long one.
+  with its tests, about 300 lines) the foreman generated half the output tokens (50% and 51% fewer), for 18-60% more
+  input tokens read.
+- **Make small changes yourself.** For a fix of a few lines the spec, the wait and the review outweigh the fix: on a
+  small bug fix the foreman generated 27-42% more tokens delegating and read 68-82% more. Over the 9 tasks, delegating
+  saved 3% of the output tokens from a fresh session and 14% deep in a long one, and the foreman read 88% and 9% more.
 - **What you save is the code you do not write.** A spec that spells the code out costs what writing it does: on a
   refactor whose spec described each function, the foreman's output fell only 4-11%.
 - **Not a long text whose every claim you must check.** On a README of 412 lines (one task measured) the spec, its
-  checker and the review of the facts cost the foreman as many tokens as Hank generated.
+  checker and the review of the facts took the foreman as many output tokens as Hank generated.
 - **Hank is slower:** 5 to 8 times the foreman's own time on these tasks. Run it in the background and do something
   else meanwhile, or delegate when time does not matter.
 - **Data that must not leave this machine:** Hank's model runs here, so the data need not pass through you. Describe

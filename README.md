@@ -287,22 +287,27 @@ spark per task (all thirteen): pass on api-change (28 steps, 20.5 min), bugfix (
 
 ### The A/B: the paid foreman alone, with Hank, with a Haiku subagent
 
-The question: does handing work to Hank save the paid foreman anything, and against what? `bench/ab.py` runs Claude Code (`claude -p`, Opus 5.5) on the same task in three arms — **alone** (Opus does the work itself, no Agent tool), **Hank** (Opus gets a short guide to the hank CLI and no Agent tool) and **Haiku** (Opus may delegate to a subagent, model haiku). The tasks are 9: the 8 of the bench (bugfix, feature, data, api-change, lint, video, refactor, 3d-print) plus long-chain (a module of six functions with their tests, about 300 lines, a staged spec). Each cell runs in bubblewrap with a clean environment; checks run outside the sandbox after the session. Two settings: **fresh** (an empty conversation) and **full context** (every cell resumes a fork of one warm-up session that read 129k tokens of standard-library source; the warm-up's own cost is subtracted, and `cost_in_use` prices the first call's write of that inherited context as a cache read).
+The question: does handing work to Hank save the paid foreman tokens, and against what? `bench/ab.py` runs Claude Code (`claude -p`, Opus 5.5) on the same task in three arms — **alone** (Opus does the work itself, no Agent tool), **Hank** (Opus gets a short guide to the hank CLI and no Agent tool) and **Haiku** (Opus may delegate to a subagent, model haiku). The tasks are 9: the 8 of the bench (bugfix, feature, data, api-change, lint, video, refactor, 3d-print) plus long-chain (a module of six functions with their tests, about 300 lines, a staged spec). Each cell runs in bubblewrap with a clean environment; checks run outside the sandbox after the session. Two settings: **fresh** (an empty conversation) and **full context** (every cell resumes a fork of one warm-up session that read 129k tokens of standard-library source; the warm-up's own usage is subtracted).
 
-| setting | arm | passed | cost | Opus output tokens | Opus cache reads | cache writes | minutes |
-|---|---|---|---|---|---|---|---|
-| fresh | alone | 9/9 | $1.54 | 26,386 | 641k | 110k | 4.4 |
-| fresh | Hank | 9/9 | $1.99 (+30%) | 25,577 (-3%) | 1,258k | 154k | 37.0 |
-| fresh | Haiku | 9/9 | $1.88 (+22%) | 22,716 (-14%) | 1,064k | 144k | 8.9 |
-| full | alone | 9/9 | $2.68 | 33,057 | 6.70M | 85k | 5.3 |
-| full | Hank | 9/9 | $2.77 (+3%) | 28,466 (-14%) | 7.28M | 93k | 25.5 |
-| full | Haiku | 9/9 | $2.79 (+4%) | 27,195 (-18%) | 7.70M | 81k | 9.0 |
+Usage is counted in tokens, as Claude Code reports it per model: prices change with the model and the plan, token
+counts do not. Output tokens are the ones the foreman generates; input tokens are the ones it reads (cache reads, cache
+writes and plain input), so every turn counts the whole conversation again.
 
-The table's figures: the full-context rows give the cost, reads and writes in use; the Haiku arm's cost includes the subagent ($0.06, 60,710 and 54,525 Haiku output tokens); Hank's tokens are local — 922k read and generated fresh, 685k in the full context.
+| setting | arm | passed | Opus output tokens | Opus input tokens | turns | minutes |
+|---|---|---|---|---|---|---|
+| fresh | alone | 9/9 | 26,386 | 0.75M | 40 | 4.4 |
+| fresh | Hank | 9/9 | 25,577 (-3%) | 1.41M (+88%) | 62 | 37.0 |
+| fresh | Haiku | 9/9 | 22,716 (-14%) | 1.21M (+61%) | 51 | 8.9 |
+| full | alone | 9/9 | 33,057 | 6.79M | 56 | 5.3 |
+| full | Hank | 9/9 | 28,466 (-14%) | 7.37M (+9%) | 57 | 25.5 |
+| full | Haiku | 9/9 | 27,195 (-18%) | 7.79M (+15%) | 57 | 9.0 |
+
+The Haiku arm also used the subagent's own tokens (60,710 and 54,525 Haiku output tokens); Hank's tokens are local — 922k read and generated fresh, 685k in the full context.
 
 What it shows:
-- On small tasks delegating does not save the foreman money. Opus alone closes each of these tasks in under a minute. Delegating to Hank cost 30% more from a fresh session and 3% more deep in a long one; delegating to Haiku cost 22% and 4% more. The extra cost is the spec, the wait and the review — from a fresh session the Hank arm took 62 foreman turns against 40; in the full context 57 against 56.
-- It saves where the result is much longer than its description. On long-chain the foreman's output fell from 6,084 to 3,062 tokens fresh and from 7,244 to 3,516 in the full context; the cost was 18.5% and 7.0% lower.
+- Delegating trades the foreman's output for input. With Hank the foreman generated 3% fewer tokens from a fresh session and 14% fewer deep in a long one, and read 88% and 9% more: the spec, the wait and the review take turns, and every turn rereads the conversation.
+- Small changes do not pay: on a bug fix of a few lines the foreman generated 42% and 27% more tokens with Hank than alone, and read 82% and 68% more.
+- It pays where the result is much longer than its description: on long-chain the foreman's output fell by 50% fresh and 51% in the full context (6,084 to 3,062 and 7,244 to 3,516 tokens), for 60% and 18% more input.
 - A spec that spells the code out saves little: on refactor (specs describing each function) the foreman's output fell only 11% and 4%.
 - Hank is the slowest arm: 5 to 8 times the foreman alone, 3 to 4 times the Haiku arm.
 - Per-task figures are single runs and move a lot; read the totals, not the rows.
@@ -328,7 +333,7 @@ python3 bench/ab.py bugfix --arms alone hank     # the A/B: runs Claude Code wit
 
 From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
 - **Linux only** for now: the sandbox is bubblewrap.
-- **Small tasks do not pay.** Delegating them cost the foreman more than doing them (see the A/B), and Hank is 5 to 8 times slower.
+- **Small tasks do not pay.** Delegating them saved the foreman few output tokens or none and made it read more (see the A/B), and Hank is 5 to 8 times slower.
 - **Tuned on one model** (see "How Hank was tuned").
 - **What small models get wrong:** 3D geometry by hand (inkling reasoned to the reply limit without writing a file, 55 minutes over two runs), holistic refactors, edits through bash scripts with quoting problems, long reasoning when confused.
 - **The checks verify that the code works, not that it is well written.** Hank's code passed every check of the A/B but had more style issues than the foreman's own: review what you get.
@@ -352,7 +357,7 @@ From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
 
 ## FAQ
 
-**Does Hank save me money?** On small tasks, no — delegating to Hank cost 30% more from a fresh session and 3% more in the full context (Haiku: +22% and +4%). It saves where the result is much longer than its description: on long-chain the foreman's output fell from 6,084 to 3,062 tokens fresh and from 7,244 to 3,516 in the full context, with the cost 18.5% and 7.0% lower.
+**Does Hank save my foreman's tokens?** Where the result is much longer than its description, yes: on long-chain the foreman's output tokens fell by 50% fresh and 51% in the full context. On small tasks it saves few output tokens or none (-3% fresh, -14% deep in a long session) and the foreman reads more (+88% and +9%). Weigh the two by what each kind of token costs you; the README gives tokens, not money, because prices change with the model and the plan.
 
 **Do I need a GPU?** You need a model server. Usually that is a local one on your GPU (LM Studio, llama.cpp, Ollama, vLLM), but any OpenAI-compatible endpoint works. The numbers here come from one RX 6800 XT with 16 GB.
 

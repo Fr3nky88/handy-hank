@@ -17,11 +17,13 @@ How the numbers are measured:
 
 - **Local tokens** come from the model server's `usage` in each reply. "Read" is the sum of the prompt tokens of every
   request, so the same history is counted again at each step; most of it is served from the server's prompt cache.
-- **Foreman cost per task** is measured in a clean, dedicated foreman session (`claude -p --output-format json`, the
-  same model, a throwaway worktree at the task's starting commit), never inside a working conversation, whose context
-  would inflate every call. Two runs per task, same description, same acceptance tests, same checks:
-  **foreman alone** (it writes the code itself) and **foreman + Hank** (it writes the spec, runs `hank run`, reviews).
-  Saving = 1 − cost with Hank / cost alone, on API cost and on output tokens.
+- **The foreman's usage per task** is counted in tokens by type (output, and input: cache reads, cache writes, plain
+  input), never in money: prices change with the model and the plan, token counts do not. It is measured in a clean,
+  dedicated foreman session (`claude -p --output-format json`, the same model, a throwaway worktree at the task's
+  starting commit), never inside a working conversation, whose context would inflate every call. Two runs per task,
+  same description, same acceptance tests, same checks: **foreman alone** (it writes the code itself) and
+  **foreman + Hank** (it writes the spec, runs `hank run`, reviews). Saving = 1 − tokens with Hank / tokens alone, per
+  type.
 - **Foreman fixes** = changes the foreman made to Hank's code after review.
 
 ## Results per task (Hank building Hank)
@@ -479,7 +481,7 @@ in the config can carry the field today; whether it helps on real tasks is not m
 
 ## The A/B: the paid foreman alone, with Hank, with a Haiku subagent (2026-12-03/04)
 
-The question: does handing work to Hank save the paid foreman anything, and against what? `bench/ab.py` runs Claude
+The question: does handing work to Hank save the paid foreman tokens, and against what? `bench/ab.py` runs Claude
 Code (`claude -p`, Opus 5.5) on the same task in three arms:
 - **alone:** Opus does the work itself, with no Agent tool;
 - **Hank:** Opus gets a short guide to the hank CLI and no Agent tool;
@@ -506,63 +508,67 @@ Two settings:
 - **Fresh:** an empty conversation.
 - **Full context:** every cell resumes a fork of one warm-up session that read 129k tokens of standard-library source,
   the context a long conversation carries. Each cell inherits it at a fixed path (`--resume --fork-session`).
-  - The warm-up's own cost is subtracted.
-  - `cost_in_use` prices the first call's write of that inherited context as a cache read, since in real use it is
-    cached already. Cells run one after another and share that prefix, so their raw cache writes depend on the order;
-    the cost in use does not.
+  - The warm-up's own usage is subtracted.
+  - Cells run one after another and share that prefix, so whether a cell writes it to the cache or reads it from there
+    depends on the order; the input tokens below count both, so they do not.
 
-Costs are what Claude Code reports, at API list price. On a subscription they are API-equivalent and count against
-the plan's limits. How a plan weighs each kind of token is not public, so the raw tokens are below too.
+Usage is counted in tokens, as Claude Code reports it per model: prices change with the model and the plan, token
+counts do not. Output tokens are the ones the foreman generates; input tokens are the ones it reads (cache reads, cache
+writes and plain input), so every turn counts the whole conversation again.
 
-| setting | arm | passed | cost | Opus output tokens | Opus cache reads | cache writes | minutes |
-|---|---|---|---|---|---|---|---|
-| fresh | alone | 9/9 | $1.54 | 26,386 | 641k | 110k | 4.4 |
-| fresh | Hank | 9/9 | $1.99 (+30%) | 25,577 (-3%) | 1,258k | 154k | 37.0 |
-| fresh | Haiku | 9/9 | $1.88 (+22%) | 22,716 (-14%) | 1,064k | 144k | 8.9 |
-| full | alone | 9/9 | $2.68 | 33,057 | 6.70M | 85k | 5.3 |
-| full | Hank | 9/9 | $2.77 (+3%) | 28,466 (-14%) | 7.28M | 93k | 25.5 |
-| full | Haiku | 9/9 | $2.79 (+4%) | 27,195 (-18%) | 7.70M | 81k | 9.0 |
+| setting | arm | passed | Opus output tokens | Opus input tokens | turns | minutes |
+|---|---|---|---|---|---|---|
+| fresh | alone | 9/9 | 26,386 | 0.75M | 40 | 4.4 |
+| fresh | Hank | 9/9 | 25,577 (-3%) | 1.41M (+88%) | 62 | 37.0 |
+| fresh | Haiku | 9/9 | 22,716 (-14%) | 1.21M (+61%) | 51 | 8.9 |
+| full | alone | 9/9 | 33,057 | 6.79M | 56 | 5.3 |
+| full | Hank | 9/9 | 28,466 (-14%) | 7.37M (+9%) | 57 | 25.5 |
+| full | Haiku | 9/9 | 27,195 (-18%) | 7.79M (+15%) | 57 | 9.0 |
 
-The table's figures:
-- The full-context rows give the cost, reads and writes in use.
-- The Haiku arm's cost includes the subagent: $0.06 (60,710 and 54,525 Haiku output tokens).
-- Hank's tokens are local: 922k read and generated fresh, 685k in the full context.
+The Haiku arm also used the subagent's own tokens: 60,710 and 54,525 Haiku output tokens. Hank's tokens are local:
+922k read and generated fresh, 685k in the full context.
 
-Per task, cost (full context: in use):
+Per task, the foreman's output tokens:
 
 | task | fresh alone | Hank | Haiku | full alone | Hank | Haiku |
 |---|---|---|---|---|---|---|
-| bugfix | 0.121 | 0.153 | 0.127 | 0.147 | 0.219 | 0.233 |
-| feature | 0.102 | 0.153 | 0.168 | 0.196 | 0.224 | 0.284 |
-| data | 0.180 | 0.238 | 0.195 | 0.453 | 0.322 | 0.220 |
-| api-change | 0.122 | 0.168 | 0.142 | 0.206 | 0.239 | 0.245 |
-| lint | 0.185 | 0.152 | 0.215 | 0.278 | 0.321 | 0.242 |
-| video | 0.108 | 0.344 | 0.253 | 0.310 | 0.223 | 0.298 |
-| refactor | 0.272 | 0.342 | 0.329 | 0.432 | 0.483 | 0.425 |
-| 3d-print | 0.181 | 0.227 | 0.210 | 0.262 | 0.370 | 0.312 |
-| long-chain | 0.264 | 0.216 | 0.240 | 0.397 | 0.369 | 0.533 |
+| bugfix | 1,161 | 1,647 (+42%) | 1,569 | 1,291 | 1,637 (+27%) | 1,906 |
+| feature | 1,460 | 1,322 | 1,640 | 2,075 | 1,563 | 2,406 |
+| data | 2,731 | 2,761 | 1,739 | 4,495 | 2,890 | 1,752 |
+| api-change | 1,685 | 1,585 | 1,023 | 1,942 | 1,897 | 1,738 |
+| lint | 2,413 | 1,886 | 2,225 | 2,795 | 3,017 | 2,529 |
+| video | 1,285 | 4,086 | 4,388 | 2,500 | 2,624 | 3,051 |
+| refactor | 5,790 | 5,131 (-11%) | 4,469 | 5,990 | 5,728 (-4%) | 4,326 |
+| 3d-print | 3,777 | 4,097 | 2,437 | 4,725 | 5,594 | 3,228 |
+| long-chain | 6,084 | 3,062 (-50%) | 3,226 | 7,244 | 3,516 (-51%) | 6,259 |
+
+The foreman's input tokens on the tasks the text below names: bugfix 57k alone, 104k with Hank (+82%) fresh, 406k
+and 683k (+68%) full; long-chain 86k and 138k (+60%) fresh, 835k and 986k (+18%) full.
 
 What it shows:
-- **On small tasks delegating does not save the foreman money.** Opus alone closes each of these tasks in under a
-  minute.
-  - Delegating to Hank cost 30% more from a fresh session and 3% more deep in a long one.
-  - Delegating to Haiku cost 22% and 4% more.
-  - The extra cost is the spec, the wait and the review. From a fresh session the Hank arm took 62 foreman turns
-    against 40; in the full context 57 against 56.
-- **It saves where the result is much longer than its description.** On long-chain the foreman's output fell from
-  6,084 to 3,062 tokens fresh and from 7,244 to 3,516 in the full context. The cost was 18.5% and 7.0% lower.
+- **Delegating trades the foreman's output for input.** Opus alone closes each of these tasks in under a minute.
+  - With Hank the foreman generated 3% fewer tokens from a fresh session and 14% fewer deep in a long one, and read
+    88% and 9% more.
+  - With Haiku: 14% and 18% fewer output tokens, 61% and 15% more input, plus the subagent's own tokens.
+  - The extra input is the spec, the wait and the review: every turn rereads the conversation. From a fresh session
+    the Hank arm took 62 foreman turns against 40; in the full context 57 against 56.
+- **Small changes do not pay.** On the bug fix of a few lines the foreman generated 42% and 27% more tokens with Hank
+  than alone, and read 82% and 68% more.
+- **It pays where the result is much longer than its description.** On long-chain the foreman's output fell by 50%
+  fresh and 51% in the full context (6,084 to 3,062 and 7,244 to 3,516 tokens), for 60% and 18% more input.
 - **A spec that spells the code out saves little.** The refactor specs described each function: the foreman's output
   fell only 11% and 4%.
 - **Hank is the slowest arm:** 5 to 8 times the foreman alone, 3 to 4 times the Haiku arm.
 - **Per-task figures are single runs and move a lot.** On the 13 tasks run with both the old Hank (`f6a5c66`, the first
-  A/B) and the new one, the foreman's cost moved from -35% to +39% on 12 of them, without following Hank's work. In the full
-  context, bugfix cost the foreman 26% more while Hank generated 72% fewer tokens. In the fresh session, video cost
-  117% more: the foreman's own check script was wrong, so it stopped Hank mid-run to fix the script. Read the totals,
-  not the rows.
-- **The new working method shows in Hank's own work, not in the foreman's bill.**
+  A/B) and the new one, the foreman's output moved from -35% to +36% on 12 of them, without following Hank's work. In
+  the full context, bugfix made the foreman read 27% more while Hank generated 72% fewer tokens. In the fresh session,
+  video took 135% more foreman output: the foreman's own check script was wrong, so it stopped Hank mid-run to fix the
+  script. Read the totals, not the rows.
+- **The new working method shows in Hank's own work, not in the foreman's tokens.**
   - Hank generated 34% fewer tokens on the 8 fresh tasks (72,174 to 47,781) and 36% fewer on the 5 full-context ones
     (26,046 to 16,664).
-  - The foreman's cost moved +12% on the fresh tasks (+0.3% without video) and -10% on the full-context ones.
+  - The foreman's output was the same on the fresh tasks (22,451 to 22,515) and 13% lower on the full-context ones
+    (12,679 to 11,004).
 
 Quality, beyond the checks:
 - Every cell passed.
@@ -694,11 +700,11 @@ A plain task saves 2,694 characters (44%), about 700 tokens, on every request: a
 
 ## Saving on the paid foreman, per task
 
-| # | task | foreman alone: cost, output tokens, minutes | foreman + Hank: cost, output tokens, minutes | Hank (local) | saving |
+| # | task | foreman alone: output and input tokens, minutes | foreman + Hank: output and input tokens, minutes | Hank (local) | saving |
 |---|---|---|---|---|---|
 | 5 | model profiles | not measured yet | not measured yet | 2.13M read / 136k generated, 67 min | |
 | 6 | foreman messages, events, watch | not measured yet | not measured yet | 2.82M read / 231k generated, 121 min | |
-| README | README and CONTRIBUTING | not run | $5.32 in 4 windows (spec and checker, an answer, a resume, the review): 59,815 output tokens, 10.2M cache reads (about 345k tokens a call), 262k cache writes, $1.30 of them the first call after 4 idle hours | 4.76M read / 58k generated, 118 min | none: the foreman wrote as many tokens as Hank |
+| README | README and CONTRIBUTING | not run | 4 windows (spec and checker, an answer, a resume, the review): 59,815 output tokens, 10.2M tokens read from the cache (about 345k a call) and 262k written to it, 162,673 of them by the first call after 4 idle hours | 4.76M read / 58k generated, 118 min | none: the foreman wrote as many tokens as Hank |
 
 Tasks 5 and 6 can be replayed as they are: fixed starting commit, acceptance tests in the repo. Tasks 1-4 had no
 acceptance tests of this kind and are not replayed.
@@ -736,9 +742,10 @@ acceptance tests of this kind and are not replayed.
 ## What it saves
 
 Measured in the A/B (above), with Opus 5.5 as the foreman and inkling-2-mini as Hank:
-- **Small tasks:** nothing. Delegating cost the foreman 3-30% more than doing the work itself.
-- **Long-chain, the one task whose result is much longer than its description:** 7.0-18.5% less, with the
-  foreman's output tokens halved.
+- **Small tasks:** little or nothing. The foreman generated 3% fewer tokens from a fresh session and 14% fewer deep in
+  a long one, and read 88% and 9% more.
+- **Long-chain, the one task whose result is much longer than its description:** the foreman's output tokens fell by
+  half (50% and 51%), for 60% and 18% more input.
 
 Hank's work is free to run but 5-8 times slower. The README claims no more than this.
 
