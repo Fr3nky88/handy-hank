@@ -23,7 +23,9 @@ import yaml
 
 BENCH = Path(__file__).resolve().parent
 HOME = Path.home()
-AB = HOME / ".local/share/handyhank-ab"  # venv/ (hank), bin/ (ruff), hank-config.yml, cells/
+AB = (
+    HOME / ".local/share/handyhank-ab"
+)  # venv/ (hank, and HANK_COMMIT: its commit), bin/ (ruff), hank-config.yml, cells/
 MARKERS = ("check.sh", "handy-hank", ".claude", ".lmstudio", "handyhank/runs", "git log --all", "reflog")
 HANK_GUIDE = """Hank, your local worker: a coding agent that runs a small model on this machine (free to run, slower and
 less able than you). To use it:
@@ -250,6 +252,7 @@ def run_cell(task, arm, cell, model, budget, warm=None):
         "models": net(res.get("modelUsage") or {}, warm[3] if warm else {}),
         "foreman_tools": dict(own),
         "foreman_edits": sum(own[k] for k in ("Edit", "Write", "MultiEdit", "NotebookEdit")),
+        "hank_version": (AB / "venv/HANK_COMMIT").read_text().strip() if (AB / "venv/HANK_COMMIT").exists() else None,
         "hank_runs": len(hank),
         "hank_tokens": hank,
         "suspicious": audit(cell),
