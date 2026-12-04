@@ -116,3 +116,18 @@ def test_a_busy_server_429_is_retried(tmp_path, fake, spec):
     r = hank(tmp_path, url, "run", spec, config=config(url))
     assert r.returncode == 0, r.stdout + r.stderr
     assert len(seen) == 3
+
+
+def test_a_run_killed_without_a_pause_can_be_resumed(tmp_path, fake, spec):
+    script, seen, _, url = fake
+    script += [reply([call("bash", command="kill -KILL $PPID")])]  # like kill -9 or a closed session: no pause written
+    r = hank(tmp_path, url, "run", spec, config=config(url))
+    assert r.returncode == -signal.SIGKILL, r.stdout + r.stderr
+    assert state(tmp_path)["status"] == "running"  # what the dead process left behind
+    status = hank(tmp_path, url, "status", run_id(tmp_path), config=config(url)).stdout
+    assert "interrupted" in status, status
+
+    script += [WRITE, FINISH]
+    r = hank(tmp_path, url, "resume", run_id(tmp_path), "Go on.", config=config(url))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert answered(seen[1]["messages"]) and state(tmp_path)["status"] == "done"

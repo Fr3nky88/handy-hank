@@ -16,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from .agent import Agent, answer_pause, new_state
+from .agent import INTERRUPTED, Agent, answer_open_calls, answer_pause, new_state
 from .config import CFG, RUNS_DIR, USER_LESSONS_DIR
 from .models import resolve
 from .prompts import detect_topics
@@ -42,6 +42,18 @@ def load_spec(path):
     if not ok or not all(isinstance(s, dict) and s.get("goal") for s in spec.get("steps") or []):
         sys.exit(f"hank: {path}: a spec needs a goal, or steps that each have a goal")
     return spec
+
+
+def go_background(run, st):
+    """Print the run id, then go on detached from the caller (fork, a new session, stdio on /dev/null)."""
+    print(run.id, flush=True)
+    if os.fork():
+        sys.exit(0)
+    os.setsid()
+    null = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(null, fd)
+    guarded(run, st)
 
 
 def cmd_run(a):
@@ -70,12 +82,26 @@ def cmd_run(a):
     st = new_state(spec, wt, run)
     run.log("== START", rid, "topics", spec["topics"], "directory", wt)
     run.save(st)
+    if a.background:
+        go_background(run, st)
     guarded(run, st)
+
+
+def alive(pid):
+    """Whether the process that ran a run still exists."""
+    try:
+        os.kill(pid, 0)
+    except (OSError, TypeError):
+        return False
+    return True
 
 
 def cmd_resume(a):
     run = existing_run(a.id)
     st = run.load()
+    if st["status"] == "running" and not alive(st.get("pid")):  # killed without a pause: kill -9, a closed session
+        answer_open_calls(st["messages"], INTERRUPTED)
+        st["status"] = "needs_input"
     if st["status"] != "needs_input":
         sys.exit(f"task {a.id} is not waiting for an answer (status: {st['status']})")
     answer = Path(a.answer_file).read_text() if a.answer_file else (a.answer or "")
@@ -84,6 +110,8 @@ def cmd_resume(a):
     answer_pause(st, answer)
     run.save(st)
     run.log("== RESUME with foreman answer")
+    if a.background:
+        go_background(run, st)
     guarded(run, st)
 
 
@@ -167,7 +195,8 @@ def cmd_status(a):
     print(f"{run.id}  {st['spec'].get('title', '')}")
     n = len(st["spec"].get("steps") or [])
     stage = f"STEP {len(st['steps_done']) + 1} of {n} | " if n else ""
-    print(f"status: {st['status']} | {stage}segment {st['segment']}, step {st['step']} | model: {st.get('model')}")
+    status = st["status"] if st["status"] != "running" or alive(st.get("pid")) else "interrupted (resume it)"
+    print(f"status: {status} | {stage}segment {st['segment']}, step {st['step']} | model: {st.get('model')}")
     print(
         f"{round((time.time() - st['started']) / 60, 1)} min | {tk['prompt']} tokens read, {tk['completion']} generated"
     )
@@ -222,6 +251,8 @@ def finish_and_exit(run, st):
 
 def guarded(run, st):
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # SIGTERM pauses like Ctrl-C
+    st["pid"] = os.getpid()  # a run whose process is gone can be resumed
+    run.save(st)
     try:
         Agent(run, st).loop()
     except Exception as e:
@@ -238,11 +269,13 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("run", help="start a task (prints the report at the end)")
     p.add_argument("spec")
+    p.add_argument("--background", action="store_true", help="print the run id at once and go on detached")
     p.set_defaults(func=cmd_run)
     p = sub.add_parser("resume", help="resume a task paused on a question to the foreman")
     p.add_argument("id")
     p.add_argument("--answer-file", metavar="FILE")
     p.add_argument("answer", nargs="?")
+    p.add_argument("--background", action="store_true", help="print the run id at once and go on detached")
     p.set_defaults(func=cmd_resume)
     p = sub.add_parser("say", help="queue a note for a running task (or --stop to stop it)")
     p.add_argument("id")
