@@ -68,7 +68,7 @@ def first_message(spec, wt, done=()):
     r = subprocess.run(["git", "ls-files"], cwd=wt, capture_output=True, text=True)
     files, source = (r.stdout, "git") if r.returncode == 0 else ("\n".join(islice(folder_files(wt), 1000)), "folder")
     files = "\n".join(f for f in files.splitlines() if not f.startswith(("node_modules/", ".mvn/")))
-    msg = "TASK: " + spec.get("title", "") + "\n\n" + spec["goal"].strip()
+    msg = "TASK: " + spec.get("title", "") + "\n\n" + (spec.get("goal") or "").strip()
     steps, k = spec.get("steps") or [], len(done)
     if steps:  # one step at a time: the finished ones by their summaries, the later ones by their first line
         later = [s["goal"].strip().splitlines()[0] for s in steps[k + 1 :]]

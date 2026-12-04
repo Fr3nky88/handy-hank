@@ -1,8 +1,10 @@
 """Staged specs: `steps:` are shown one at a time; finishing a step restarts the conversation at the next one."""
 
 import json
+import os
 from pathlib import Path
 
+import pytest
 import yaml
 from conftest import call, events, hank, reply, run_id
 
@@ -136,3 +138,28 @@ def test_status_report_and_watch_show_the_step_and_a_paused_staged_run_resumes(t
         "tool_call_id": "call-ask_foreman",
         "content": "FOREMAN ANSWER:\nThe letter b.",
     }
+
+
+def test_a_staged_spec_needs_no_goal_of_its_own(tmp_path, fake, spec):
+    script, seen, _, url = fake
+    staged(spec, goal=None)
+    script += [write("a.txt", "a\n", [finish("wrote a.txt")]), write("b.txt", "b\n"), reply([finish("wrote b.txt")])]
+    r = hank(tmp_path, url, "run", spec)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "STEP 1 of 2" in seen[0]["messages"][1]["content"]
+
+
+@pytest.mark.parametrize(
+    "text, says",
+    [
+        ("goal: g\nchecks:\n  - name: a\n    cmd: grep -q x: y\n", "not valid YAML"),  # an unquoted ': '
+        ("title: no goal\n", "needs a goal"),
+        ("steps:\n  - checks: []\n", "needs a goal"),
+    ],
+)
+def test_a_wrong_spec_is_refused_with_what_to_fix_and_no_run(tmp_path, fake, text, says):
+    path = tmp_path / "bad.yml"
+    path.write_text(text)
+    r = hank(tmp_path, fake[3], "run", str(path))
+    assert r.returncode != 0 and says in r.stderr and "Traceback" not in r.stderr
+    assert not (tmp_path / "runs").exists() or not os.listdir(tmp_path / "runs")

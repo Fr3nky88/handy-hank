@@ -29,8 +29,23 @@ from .tools import Toolbox
 EXIT = {"done": 0, "needs_input": 3}
 
 
+def load_spec(path):
+    """The spec, or an exit that says what is wrong with it: a foreman fixes a spec faster from that than from a
+    traceback."""
+    try:
+        spec = yaml.safe_load(Path(path).read_text())
+    except OSError as e:
+        sys.exit(f"hank: {e}")
+    except yaml.YAMLError as e:
+        sys.exit(f"hank: {path} is not valid YAML: {e}\nQuote a value that contains ': ', or write it as a block (|).")
+    ok = isinstance(spec, dict) and (spec.get("goal") or spec.get("steps"))
+    if not ok or not all(isinstance(s, dict) and s.get("goal") for s in spec.get("steps") or []):
+        sys.exit(f"hank: {path}: a spec needs a goal, or steps that each have a goal")
+    return spec
+
+
 def cmd_run(a):
-    spec = yaml.safe_load(Path(a.spec).read_text())
+    spec = load_spec(a.spec)
     try:
         model = resolve(CFG, spec.get("model"))  # before any setup: a wrong name leaves no run behind
         pick(tools_of(Toolbox, Agent), spec.get("topics") or [], spec.get("tools") or ())
