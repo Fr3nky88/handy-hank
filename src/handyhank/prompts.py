@@ -8,7 +8,7 @@ from itertools import islice
 from pathlib import Path
 
 from .config import CFG, PKG_DIR, USER_LESSONS_DIR
-from .tools import folder_files, step_checks
+from .tools import folder_files, no_network, step_checks
 from .util import cut
 
 PKG_LESSONS = PKG_DIR / "lessons"
@@ -76,6 +76,8 @@ def first_message(spec, wt, done=()):
         later = [s["goal"].strip().splitlines()[0] for s in steps[k + 1 :]]
         msg += bullets("Done", done) + f"\n\nSTEP {k + 1} of {len(steps)} (call finish when it is done):\n"
         msg += steps[k]["goal"].strip() + bullets("Next", later)
+    if no_network(spec):  # the task has no network: say so in one line
+        msg += "\n\nNo network: this task has no internet access; web tools are not available."
     msg += bullets("ACCEPTANCE CRITERIA", spec.get("acceptance"))
     msg += bullets("EXPECTED OUTPUTS (finish checks that each one exists and is not empty)", spec.get("outputs"))
     if checks := step_checks(spec, k):

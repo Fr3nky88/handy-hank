@@ -204,6 +204,9 @@ The foreman writes the spec in YAML, outside the work folder. Every field (one l
 - `readable_dirs` — folders of your home that the task may read, since the sandbox hides the rest of it. Example: `readable_dirs: [~/data/sales]`
 - `env` — environment variables for the task's commands (e.g. `LC_NUMERIC=C` is set by default; override with this). Example: `env: {MY_VAR: value}`
 - `allow_docker` — allow Docker inside the sandbox (default: false). Example: `allow_docker: true`
+- `network` — `false` takes the network away from the task's commands (each keeps its own loopback on Linux; on macOS it can still reach this machine's localhost) and from Hank's web tools. Example: `network: false`
+- `secrets` — names of variables in Hank's environment that the task's commands may use; their values read `[secret NAME]` in everything the foreman sees (`hank run`, `resume`, `status`, `report`, `watch`, report.md, events.jsonl, log.txt). They stay in the run's state.json, on this machine. Example: `secrets: [DB_PASSWORD]`
+- `private` — `true` for data that must not leave your network: no network, as above, and `hank run` refuses the task unless the model and the judge model are on this machine or its local network. Example: `private: true`
 - `judge_model` — picks one of the configured models for judge checks (default: the worker's model). Example: `judge_model: big`
 - `max_steps` — overrides the profile's steps per segment; the profile's other knobs (`max_explore`, `plan_every`, `max_segments`, the `stall_*` thresholds) can be overridden the same way. Example: `max_steps: 40`
 
@@ -284,7 +287,7 @@ The local model runs commands without a human approving each step, so the worst 
 - **Hidden** — credentials: `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/gh`, `.password-store` and `.local/share/keyrings` are masked, and `.git-credentials`, `.netrc`, `.claude/.credentials.json`, `.pgpass` and `.my.cnf` are bound to /dev/null
 - **Blocked** — writes to git (no checkout, stash or reset of anyone's work; `commit: true` commits outside the sandbox) and Docker, unless `allow_docker: true` (the docker socket is masked otherwise)
 - **A clean environment** — the task's commands get only harmless variables of yours (paths, language, toolchains such as `JAVA_HOME`, proxies and certificates) and the spec's `env`; API keys, tokens and the SSH agent's socket stay out. A variable they need goes in the spec's `env`.
-- **Not isolated** — the network is open ([#3](https://github.com/Fr3nky88/handy-hank/issues/3)).
+- **Network** — open by default; `network: false` or `private: true` in the spec closes it (see the task spec). An allowlist of hosts for ordinary tasks is open in [#3](https://github.com/Fr3nky88/handy-hank/issues/3).
 
 Set `sandbox: false` in the config only if you accept no isolation: every command then runs with your own permissions. To report a vulnerability, see [SECURITY.md](https://github.com/Fr3nky88/handy-hank/blob/main/SECURITY.md).
 

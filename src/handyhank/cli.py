@@ -13,19 +13,22 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 import yaml
 
 from .agent import INTERRUPTED, Agent, answer_open_calls, answer_pause, new_state
 from .config import CFG, RUNS_DIR, USER_LESSONS_DIR
 from .mcp import serve
-from .models import resolve
+from .models import is_local, resolve
 from .prompts import detect_topics
 from .report import report
 from .run import Run
+from .secrets import mask
+from .secrets import values as secret_values
 from .stats import card, cost, newest_session, read_events, run_stats, table
-from .toolkit import pick, tools_of
-from .tools import Toolbox
+from .toolkit import tools_of
+from .tools import Toolbox, offered
 
 EXIT = {"done": 0, "needs_input": 3}
 
@@ -45,6 +48,8 @@ def load_spec(path):
     checks = [*(spec.get("checks") or []), *(c for step in spec.get("steps") or [] for c in step.get("checks") or [])]
     if not all(isinstance(c, dict) and c.get("name") and (c.get("cmd") or c.get("judge")) for c in checks):
         sys.exit(f"hank: {path}: each check needs a name and a cmd or a judge, as in {{name: tests, cmd: pytest -q}}")
+    if missing := [n for n in spec.get("secrets") or [] if not os.environ.get(n)]:
+        sys.exit(f"hank: {path}: secrets not set in the environment: {', '.join(missing)}")
     return spec
 
 
@@ -64,13 +69,19 @@ def cmd_run(a):
     spec = load_spec(a.spec)
     try:
         model = resolve(CFG, spec.get("model"))  # before any setup: a wrong name leaves no run behind
-        pick(tools_of(Toolbox, Agent), spec.get("topics") or [], spec.get("tools") or ())
+        judge = spec.get("judge_model") or CFG.get("judge_model")
+        for m in [model, resolve(CFG, judge)] if judge else [model]:
+            if spec.get("private") and not is_local(m["url"]):  # every model of a private task stays local
+                host = urlparse(m["url"]).hostname
+                sys.exit(f"hank: a private task needs models on this machine or its network: {m['name']} is at {host}")
+        offered(tools_of(Toolbox, Agent), spec)
     except ValueError as e:
         sys.exit(f"hank: {e}")
     rid = time.strftime("%Y%m%d-%H%M%S-") + re.sub(r"[^a-z0-9]+", "-", spec.get("title", "task").lower())[:30].strip(
         "-"
     )
     run = Run(rid)
+    run.secrets = secret_values(spec)  # masked in the run's events and log from the first one
     repo = os.path.abspath(os.path.expanduser(spec.get("repo") or run.dir + "/work"))
     if spec.get("worktree"):
         wt = os.path.join(run.dir, "wt")
@@ -149,7 +160,8 @@ def cmd_verdict(a):
 
 def cmd_report(a):
     run = existing_run(a.id)
-    print(report(run, run.load()))
+    st = run.load()
+    print(mask(report(run, st), st.get("secrets")))
 
 
 def cmd_list(a):
@@ -196,30 +208,33 @@ def cmd_status(a):
     run = existing_run(a.id)
     st = run.load()
     tk, steps = st["tokens"], [e for e in read_events(run.dir) if e["kind"] == "step"][-5:]
-    print(f"{run.id}  {st['spec'].get('title', '')}")
     n = len(st["spec"].get("steps") or [])
     stage = f"STEP {len(st['steps_done']) + 1} of {n} | " if n else ""
     status = st["status"] if st["status"] != "running" or alive(st.get("pid")) else "interrupted (resume it)"
-    print(f"status: {status} | {stage}segment {st['segment']}, step {st['step']} | model: {st.get('model')}")
-    print(
-        f"{round((time.time() - st['started']) / 60, 1)} min | {tk['prompt']} tokens read, {tk['completion']} generated"
-    )
+    out = [
+        f"{run.id}  {st['spec'].get('title', '')}",
+        f"status: {status} | {stage}segment {st['segment']}, step {st['step']} | model: {st.get('model')}",
+        f"{round((time.time() - st['started']) / 60, 1)} min | {tk['prompt']} tokens read, "
+        f"{tk['completion']} generated",
+    ]
     for title, text in (("Plan", st.get("plan")), ("Question for the foreman", st.get("question"))):
         if text:
-            print(f"\n## {title}\n{text}")
-    print("\n## Last steps\n" + ("\n".join(f"{e['tool']} -> {e['result']}" for e in steps) or "(none)"))
-    print(f"\nnotes waiting: {len(list(Path(run.inbox).glob('*.txt')))}")
+            out.append(f"\n## {title}\n{text}")
+    out.append("\n## Last steps\n" + ("\n".join(f"{e['tool']} -> {e['result']}" for e in steps) or "(none)"))
+    out.append(f"\nnotes waiting: {len(list(Path(run.inbox).glob('*.txt')))}")
+    print(mask("\n".join(out), st.get("secrets")))
 
 
 def cmd_watch(a):
     """Print the events so far, then follow; stop at an end event once the run is no longer running."""
     run, seen = existing_run(a.id), 0
+    sec = run.load().get("secrets")
     shown = {"anomaly", "note", "budget", "step_done", "judge", "end"} | ({"step"} if a.steps else set())
     while True:
         events = read_events(run.dir)
         for e in events[seen:]:
             if e["kind"] in shown:
-                print(event_line(e), flush=True)
+                print(mask(event_line(e), sec), flush=True)
             if e["kind"] == "end" and run.load()["status"] != "running":
                 return
         seen = len(events)
@@ -249,7 +264,7 @@ def finish_and_exit(run, st):
         subprocess.run(["git", "add", "-A"], cwd=st["wt"])
         subprocess.run(["git", "commit", "-q", "-m", "handyhank: " + st["spec"].get("title", run.id)], cwd=st["wt"])
     run.event("end", status=st["status"], reason=st.get("reason"), cause=st.get("cause"))
-    txt = report(run, st)
+    txt = mask(report(run, st), st.get("secrets"))
     Path(run.dir, "report.md").write_text(txt)  # written when the run ends; `hank report` only reads
     print(txt)
     sys.exit(EXIT.get(st["status"], 1))

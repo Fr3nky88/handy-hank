@@ -13,6 +13,8 @@ spec's `writable_dirs`; your home hidden but for its toolchains and the spec's `
 hidden; git read-only; the Docker socket blocked unless the spec allows
 it; the commands get only harmless environment variables, no keys or tokens. Details in the README, "Security".
 
-Known gap, an open issue: the network is open ([#3](https://github.com/Fr3nky88/handy-hank/issues/3)). Until it is closed, a task can send what it can read to
-the internet: give it only the folders it needs (`readable_dirs`), and use `sandbox: false` only on a machine and a
-project you would hand to a stranger's script.
+The network is open by default: a task can send what it can read to the internet. Close it with `network: false`
+in the spec, or use `private: true` for data that must not leave your network (no network, and only models on this
+machine or its local network). Values a task needs and the foreman must not see go in `secrets:`. An allowlist of
+hosts for ordinary tasks is an open issue ([#3](https://github.com/Fr3nky88/handy-hank/issues/3)). Use `sandbox: false` only on a machine and a project you would
+hand to a stranger's script.

@@ -57,7 +57,7 @@ def sbpl(kind, paths):
     return " ".join(f"({kind} {json.dumps(os.path.realpath(p))})" for p in paths)
 
 
-def seatbelt_argv(command, wt, tmp, extra_rw, env, allow_docker, extra_ro):
+def seatbelt_argv(command, wt, tmp, extra_rw, env, allow_docker, extra_ro, network=True):
     """macOS: sandbox-exec with a profile of the same policy as bubblewrap's (the run's tmp is $TMPDIR)."""
     rw = [wt, tmp, "/tmp", "/dev", *extra_rw, *(os.path.join(HOME, c) for c in CACHE_DIRS)]
     rules = [
@@ -75,15 +75,20 @@ def seatbelt_argv(command, wt, tmp, extra_rw, env, allow_docker, extra_ro):
         socks = ["/var/run/docker.sock", os.path.join(HOME, ".docker/run/docker.sock")]
         sock = " ".join(f"(remote unix-socket (path-literal {json.dumps(os.path.realpath(s))}))" for s in socks)
         rules.append(f"(deny network-outbound {sock})")
+    if not network:  # no internet, but the command keeps its own loopback
+        rules.append('(deny network-outbound (remote ip "*:*"))')
+        rules.append('(allow network-outbound (remote ip "localhost:*"))')
     envs = [f"{k}={v}" for k, v in {"TMPDIR": tmp, **env}.items()]
     return ["env", *envs, "/usr/bin/sandbox-exec", "-p", "\n".join(rules), "bash", "-lc", command]
 
 
-def build_argv(command, wt, tmp, extra_rw=(), env=None, allow_docker=False, extra_env=None, extra_ro=()):
+def build_argv(command, wt, tmp, extra_rw=(), env=None, allow_docker=False, extra_env=None, extra_ro=(), network=True):
     if not CFG.get("sandbox", True):
         return ["env", *[f"{k}={v}" for k, v in (extra_env or {}).items()], "bash", "-lc", command]
     if sys.platform == "darwin":
-        return seatbelt_argv(command, wt, tmp, extra_rw, {**(env or {}), **(extra_env or {})}, allow_docker, extra_ro)
+        return seatbelt_argv(
+            command, wt, tmp, extra_rw, {**(env or {}), **(extra_env or {})}, allow_docker, extra_ro, network=network
+        )
     if sys.platform != "linux":
         raise OSError(f"no sandbox on {sys.platform}: run Hank in WSL, or set sandbox: false in the config")
     a = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", tmp, "/tmp", "--tmpfs", HOME]
@@ -112,6 +117,8 @@ def build_argv(command, wt, tmp, extra_rw=(), env=None, allow_docker=False, extr
         ):
             a += ["--ro-bind", "/dev/null", sock]
     a += ["--remount-ro", HOME]  # the empty home itself takes no writes, as before it was hidden
+    if not network:  # no internet, but the command keeps its own loopback
+        a.append("--unshare-net")
     a += ["--unshare-pid", "--die-with-parent", "--chdir", wt, "--setenv", "TMPDIR", "/tmp"]
     for k, v in {**(env or {}), **(extra_env or {})}.items():
         a += ["--setenv", k, v]

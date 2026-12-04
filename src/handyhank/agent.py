@@ -13,9 +13,10 @@ from typing import Annotated
 from .config import CFG
 from .models import ASSUMED, STALL, context_window, headers, limits, reply_room, resolve
 from .prompts import first_message, system_prompt
+from .secrets import values as secret_values
 from .stall import diagnose, stalled, step_key
-from .toolkit import Finished, Pause, pick, schema, tool, tools_of
-from .tools import IMAGES, Toolbox, image_url, run_checks, work_state
+from .toolkit import Finished, Pause, schema, tool, tools_of
+from .tools import IMAGES, Toolbox, image_url, offered, run_checks, work_state
 from .util import cut
 
 EXPLORE = {"read_file", "grep", "web_fetch", "web_search", "view_image"}  # read-only: count towards the block
@@ -56,6 +57,7 @@ def new_state(spec: dict, wt: str, run) -> dict:
             {"role": "system", "content": system_prompt(spec, wt, run.tmp)},
             {"role": "user", "content": first_message(spec, wt)},
         ],
+        "secrets": secret_values(spec),  # kept, so that a later `hank status` masks them without the variables
     }  # fmt: skip
     run.save(st)  # the state exists from the first second; the baseline checks can take minutes
     st["score"] = run_checks(spec, wt)[2]
@@ -189,7 +191,7 @@ class Agent:
         self.plan_every = int(lim["plan_every"])
         self.max_segments = int(lim["max_segments"])
         self.stall = {k: lim[k] for k in STALL}
-        self.tools = pick(tools_of(self.box, self), self.spec["topics"], self.spec.get("tools") or ())
+        self.tools = offered(tools_of(self.box, self), self.spec)
         if not self.model["vision"]:
             self.tools.pop("view_image")
         self.schemas = [schema(f) for f in self.tools.values()]

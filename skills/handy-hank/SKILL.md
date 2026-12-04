@@ -49,6 +49,9 @@ result passed the same hidden checks, delegated or not (docs/EVIDENCE.md, "The A
      only the first line of a later step's goal, so make that line a summary of the step.
    - `outputs:` lists files that must exist and not be empty.
    - `readable_dirs:` lists folders of the user's home the task may read: the sandbox hides the rest of the home.
+   - `private: true` for data that must not leave the user's network: no network, and only local models. Put the
+     names of variables the task needs but you must not see in `secrets: [NAMES]`; you read `[secret NAME]`.
+     `network: false` alone closes the network.
    - `context_files:` lists files to show Hank at the start.
    - `topics:` picks lessons, such as `video`, `3d`, `data`, `docs` or `research`.
    - `worktree: true` makes Hank work in a new git worktree and branch, which is safe for a real repository.

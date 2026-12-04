@@ -1,9 +1,12 @@
 """Model profiles: several OpenAI-compatible endpoints, a default, per-task choice, guard-rails, context size."""
 
 import functools
+import ipaddress
 import json
 import os
+import socket
 import urllib.request
+from urllib.parse import urlparse
 
 STALL = {
     "stall_repeat": 4,
@@ -94,3 +97,30 @@ def headers(m):
     if env and os.environ.get(env):
         h["Authorization"] = f"Bearer {os.environ[env]}"
     return h
+
+
+def is_local(url):
+    """True when the URL's host is "localhost", or an IP address (written or resolved) that is loopback or private;
+    a host that does not resolve is not local."""
+    host = urlparse(url).hostname
+    if not host:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_loopback or ip.is_private
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except socket.gaierror:
+        return False
+    for text in {info[4][0] for info in infos}:
+        try:
+            ip = ipaddress.ip_address(text)
+        except ValueError:
+            return False
+        if not (ip.is_loopback or ip.is_private):
+            return False
+    return True

@@ -23,7 +23,8 @@ import yaml
 
 from . import sandbox as sb
 from .config import CFG, PKG_DIR
-from .toolkit import Pause, tool
+from .secrets import values as secret_values
+from .toolkit import Pause, pick, tool
 from .util import cut, tail
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) handyhank/1.0"
@@ -89,12 +90,26 @@ def format_results(items):
     return "\n".join(f"- {t}\n  {u}\n  {s[:200]}" for t, u, s in items) or "(no results)"
 
 
+WEB_TOOLS = ("web_fetch", "web_search")
+
+
+def no_network(spec):
+    """No network for the task's commands and Hank's web tools: `network: false`, or a private task."""
+    return bool(spec.get("private")) or not spec.get("network", True)
+
+
+def offered(tools, spec):
+    """The tools a task gets: core, by topic and by name (pick), without the web tools when it has no network."""
+    picked = pick(tools, spec.get("topics") or [], spec.get("tools") or ())
+    return {n: f for n, f in picked.items() if not (n in WEB_TOOLS and no_network(spec))}
+
+
 class Toolbox:
     def __init__(self, spec, wt, run):
         self.spec, self.wt, self.run = spec, wt, run
         self.extra_rw = [os.path.abspath(os.path.expanduser(p)) for p in spec.get("writable_dirs", [])]
         self.extra_ro = [os.path.abspath(os.path.expanduser(p)) for p in spec.get("readable_dirs", [])]
-        self.env = {k: str(v) for k, v in (spec.get("env") or {}).items()}
+        self.env = {**secret_values(spec), **{k: str(v) for k, v in (spec.get("env") or {}).items()}}
         self.bg = {}
 
     # --- helpers (not tools)
@@ -108,6 +123,7 @@ class Toolbox:
             allow_docker=bool(self.spec.get("allow_docker")),
             extra_env=extra_env,
             extra_ro=self.extra_ro,
+            network=not no_network(self.spec),
         )
 
     def rw_roots(self):
