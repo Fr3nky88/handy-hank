@@ -37,6 +37,10 @@ less able than you). To use it:
    checks:  # commands that must pass (exit code 0) before Hank may finish
      - name: tests
        cmd: python3 -m unittest -q
+   A long task can be split into steps, done one at a time, each with its own goal and checks:
+   steps:
+     - goal: ...
+       checks: [{name: ..., cmd: ...}]
 2. `hank run /tmp/spec.yml` works until Hank finishes or pauses, usually 1 to 15 minutes, and prints its report.
    Give the Bash call a timeout of 600000 ms; if the run is still going, `hank watch <id>` waits for it.
 3. If it pauses with a question: `hank resume <id> "your answer or instructions"`.
@@ -194,6 +198,12 @@ def net(usage, inherited):
     }
 
 
+def task_text(task):
+    """The whole task as the foreman gets it: the spec's goal and the goals of its steps, if it has any."""
+    spec = yaml.safe_load((BENCH / task / "spec.yml").read_text())
+    return "\n".join(g.rstrip() for g in [spec["goal"], *(step["goal"] for step in spec.get("steps", []))]) + "\n"
+
+
 def score(task, work):
     check = subprocess.run(["bash", str(BENCH / task / "check.sh")], cwd=work, capture_output=True, text=True)
     lines = (check.stdout + check.stderr).splitlines()
@@ -218,7 +228,7 @@ def run_cell(task, arm, cell, model, budget, warm=None):
     if warm:
         (cell / "config").mkdir(parents=True)
         shutil.copytree(warm[0] / "config/projects", cell / "config/projects")
-    goal = yaml.safe_load((BENCH / task / "spec.yml").read_text())["goal"]
+    goal = task_text(task)
     text, deny = ARMS[arm]
     where = HOME / "work" if warm else cell / "work"
     prompt = f"Task, in the current folder {where}:\n{goal}\n{text}\nWhen you are done, end with a short summary."
