@@ -24,4 +24,6 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: pip install -e '.[images]' pytest ruff
       - run: ruff check src tests bench && ruff format --check src tests bench
-      - run: python -m pytest -q
+      - run: python -m pytest -q -rs
+      - name: The sandbox, for real
+        run: python -m pytest -v tests/test_sandbox.py

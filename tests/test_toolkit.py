@@ -41,6 +41,7 @@ def test_the_sandbox_makes_git_read_only(tmp_path, monkeypatch):
     from handyhank import config, sandbox
 
     monkeypatch.setitem(config.CFG, "sandbox", True)
+    monkeypatch.setattr(sandbox.sys, "platform", "linux")  # bubblewrap's argv (macOS: tests/test_sandbox.py)
     (tmp_path / ".git").mkdir()
     argv = sandbox.build_argv("true", str(tmp_path), str(tmp_path / "tmp"))
     git = str(tmp_path / ".git")
