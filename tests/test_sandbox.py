@@ -1,0 +1,97 @@
+"""The sandbox, for real where the machine has one (bubblewrap on Linux, sandbox-exec on macOS): writes only in the
+project, the run's tmp, package caches and `writable_dirs`; credentials hidden; git read-only for the model."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from handyhank import sandbox
+
+REAL = shutil.which("bwrap") if sys.platform == "linux" else sys.platform == "darwin"
+real = pytest.mark.skipif(not REAL, reason="no sandbox on this machine (bubblewrap on Linux, sandbox-exec on macOS)")
+
+
+@pytest.fixture
+def box():
+    """A fake home with credentials and a cache, a git project, the run's tmp, an extra writable dir and one outside.
+    Not under the temp dir: the Linux sandbox puts the run's tmp in place of /tmp."""
+    base = Path(tempfile.mkdtemp(prefix="hank-sandbox-test-", dir=os.path.expanduser("~")))
+    for d in ("project", "runtmp", "extra", "outside", "home/.ssh", "home/.cache"):
+        (base / d).mkdir(parents=True)
+    (base / "home/.ssh/id_test").write_text("SECRET-KEY\n")
+    (base / "home/.git-credentials").write_text("SECRET-TOKEN\n")
+    (base / "home/notes.txt").write_text("readable\n")
+    subprocess.run(["git", "init", "-q", str(base / "project")], check=True)
+    yield base
+    shutil.rmtree(base, ignore_errors=True)
+
+
+def sh(box, command):
+    """Run a command in the sandbox from a fresh Python with the fake home as HOME (sandbox.py reads it at import)."""
+    script = (
+        "import json, subprocess, sys\nfrom handyhank import sandbox\na = json.loads(sys.argv[1])\n"
+        "r = subprocess.run(sandbox.build_argv(*a), cwd=a[1], capture_output=True, text=True)\n"
+        "print(r.stdout + r.stderr, end='')\nsys.exit(r.returncode)"
+    )
+    args = [command, str(box / "project"), str(box / "runtmp"), [str(box / "extra")], {}]
+    env = {k: v for k, v in os.environ.items() if k != "HANDYHANK_CONFIG"} | {"HOME": str(box / "home")}
+    return subprocess.run([sys.executable, "-c", script, json.dumps(args)], env=env, capture_output=True, text=True)
+
+
+@real
+def test_writes_in_the_project_the_runs_tmp_the_caches_and_writable_dirs(box):
+    r = sh(box, f'echo p > made.txt; echo t > "$TMPDIR/t.txt"; echo e > {box}/extra/e.txt; echo c > "$HOME/.cache/c"')
+    assert r.returncode == 0, r.stdout
+    for f in ("project/made.txt", "runtmp/t.txt", "extra/e.txt", "home/.cache/c"):
+        assert (box / f).exists(), f
+
+
+@real
+def test_writes_anywhere_else_fail(box):
+    for target in (box / "outside/x.txt", box / "home/x.txt"):
+        r = sh(box, f"echo x > {target}")
+        assert r.returncode != 0 and not target.exists(), r.stdout
+
+
+@real
+def test_credentials_are_hidden(box):
+    r = sh(box, 'cat "$HOME/.ssh/id_test" "$HOME/.git-credentials"; cat "$HOME/notes.txt"')
+    assert "SECRET" not in r.stdout and "readable" in r.stdout, r.stdout
+
+
+@real
+def test_git_is_read_only(box):
+    assert sh(box, "git status --short").returncode == 0
+    r = sh(box, "touch .git/x")
+    assert r.returncode != 0 and not (box / "project/.git/x").exists()
+
+
+def test_the_macos_profile(monkeypatch, tmp_path):
+    """On macOS the command runs under sandbox-exec with a profile naming the writable roots and the hidden paths."""
+    monkeypatch.setattr(sandbox.sys, "platform", "darwin")
+    monkeypatch.setitem(sandbox.CFG, "sandbox", True)
+    wt, tmp, extra = (str(tmp_path / d) for d in ("project", "runtmp", "extra"))
+    argv = sandbox.build_argv("echo hi", wt, tmp, [extra], {"A": "1"})
+    i = argv.index("/usr/bin/sandbox-exec")
+    assert argv[0] == "env" and f"TMPDIR={tmp}" in argv[:i] and "A=1" in argv[:i]
+    assert argv[i + 1] == "-p" and argv[i + 3 :] == ["bash", "-lc", "echo hi"]
+    profile = argv[i + 2]
+    assert "(deny file-write*" in profile
+    for p in (wt, tmp, extra, os.path.join(sandbox.HOME, ".ssh"), os.path.join(sandbox.HOME, ".git-credentials")):
+        assert json.dumps(os.path.realpath(p)) in profile, p
+    assert "docker.sock" in profile
+    allowed = sandbox.build_argv("true", wt, tmp, allow_docker=True)
+    assert "docker.sock" not in allowed[allowed.index("/usr/bin/sandbox-exec") + 2]
+
+
+def test_no_sandbox_on_other_systems(monkeypatch):
+    monkeypatch.setattr(sandbox.sys, "platform", "win32")
+    monkeypatch.setitem(sandbox.CFG, "sandbox", True)
+    with pytest.raises(OSError, match="sandbox: false"):
+        sandbox.build_argv("echo hi", "C:/project", "C:/tmp")

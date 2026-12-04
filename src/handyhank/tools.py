@@ -12,6 +12,7 @@ import os
 import re
 import shlex
 import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -121,7 +122,7 @@ class Toolbox:
 
     def image_message(self, paths):
         """A user message with the images side by side in one picture (only the first one without Pillow)."""
-        tmp = CFG.get("sandbox", True) and self.run.tmp  # /tmp in the sandbox is the run's tmp; without it, /tmp
+        tmp = CFG.get("sandbox", True) and sys.platform == "linux" and self.run.tmp  # /tmp there is the run's tmp
         files = [self.path(os.path.join(tmp, p[5:]) if tmp and p.startswith("/tmp/") else p) for p in paths]
         for f in files:
             self.check_read(f)

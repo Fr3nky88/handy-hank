@@ -3,6 +3,7 @@
 import contextlib
 import os
 import subprocess
+import sys
 from itertools import islice
 from pathlib import Path
 
@@ -12,8 +13,8 @@ from .util import cut
 
 PKG_LESSONS = PKG_DIR / "lessons"
 TERMINAL = {
-    True: "Temporary files: /tmp (inside the terminal) = {rt}.\nThe terminal runs in a sandbox: you can read "
-    "everything on the system, write only in the project, in /tmp and in package caches; no credentials.",
+    True: "Temporary files: {tmp}.\nThe terminal runs in a sandbox: you can read everything on the system, write "
+    "only in the project, in the temporary files and in package caches; no credentials.",
     False: "Temporary files: {rt}.\nThe terminal is not sandboxed: it runs with the user's permissions, so change only "
     "what the task needs.",
 }
@@ -53,7 +54,8 @@ def system_prompt(spec, wt, rt):
     language = CFG.get("language", "en")
     web_note = "; web search goes through the foreman" if web == "foreman" else ""
     text = (PKG_DIR / "prompt.md").read_text()
-    terminal = TERMINAL[bool(CFG.get("sandbox", True))].format(rt=rt)
+    tmp = f"/tmp (inside the terminal) = {rt}" if sys.platform == "linux" else f"$TMPDIR (inside the terminal) = {rt}"
+    terminal = TERMINAL[bool(CFG.get("sandbox", True))].format(rt=rt, tmp=tmp)
     return text.format(wt=wt, terminal=terminal, web_note=web_note, language=language) + (
         f"\n\nLESSONS FROM PREVIOUS TASKS (respect them):\n{ls}" if ls else ""
     )
