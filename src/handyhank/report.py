@@ -3,7 +3,6 @@
 import subprocess
 import time
 from itertools import islice
-from pathlib import Path
 
 from .tools import folder_files, output_sizes
 
@@ -60,6 +59,4 @@ def report(run, st):
             "budget": "STEP BUDGET USED",
         }.get(st.get("question_kind"), "INPUT NEEDED FROM THE FOREMAN")
         lines += ["", f"## {kind}", st["question"], f"\nAnswer with: hank resume {run.id} --answer-file <file>"]
-    txt = "\n".join(lines)
-    Path(run.dir, "report.md").write_text(txt)
-    return txt
+    return "\n".join(lines)

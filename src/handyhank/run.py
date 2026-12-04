@@ -16,7 +16,6 @@ class Run:
         self.inbox = os.path.join(self.dir, "inbox")
         os.makedirs(self.tmp, exist_ok=True)
         os.makedirs(self.inbox, exist_ok=True)
-        self.logf = open(os.path.join(self.dir, "log.txt"), "a")  # noqa: SIM115 - kept open for the run's lifetime
 
     def event(self, kind, **fields):
         with open(os.path.join(self.dir, "events.jsonl"), "a") as f:
@@ -24,8 +23,8 @@ class Run:
 
     def log(self, *a):
         s = time.strftime("%H:%M:%S ") + " ".join(str(x) for x in a)
-        self.logf.write(s + "\n")
-        self.logf.flush()
+        with open(os.path.join(self.dir, "log.txt"), "a") as f:  # opened only to write: status and report only read
+            f.write(s + "\n")
         if os.environ.get("HANDYHANK_VERBOSE"):
             print(s, flush=True)
 

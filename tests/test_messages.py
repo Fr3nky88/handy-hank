@@ -78,3 +78,18 @@ def test_say_refuses_a_finished_run(tmp_path, fake, spec):
     r = hank(tmp_path, url, "say", run_id(tmp_path), "too late")
     assert r.returncode != 0
     assert "not running" in r.stdout + r.stderr
+
+
+def test_status_and_report_only_read(tmp_path, fake, spec):
+    script, _, _, url = fake  # an agent's sandbox may give Hank a read-only view of the runs (Codex did)
+    script += [reply([call("write_file", path="hello.txt", content="hi\n")]), reply([call("finish", summary="ok")])]
+    assert hank(tmp_path, url, "run", spec).returncode == 0
+    for path in [tmp_path / "runs", *(tmp_path / "runs").rglob("*")]:
+        path.chmod(path.stat().st_mode & ~0o222)
+    try:
+        for command in ("status", "report"):
+            r = hank(tmp_path, url, command, run_id(tmp_path))
+            assert r.returncode == 0 and "Traceback" not in r.stderr, r.stderr
+    finally:
+        for path in [tmp_path / "runs", *(tmp_path / "runs").rglob("*")]:
+            path.chmod(path.stat().st_mode | 0o200)

@@ -249,7 +249,9 @@ def finish_and_exit(run, st):
         subprocess.run(["git", "add", "-A"], cwd=st["wt"])
         subprocess.run(["git", "commit", "-q", "-m", "handyhank: " + st["spec"].get("title", run.id)], cwd=st["wt"])
     run.event("end", status=st["status"], reason=st.get("reason"), cause=st.get("cause"))
-    print(report(run, st))
+    txt = report(run, st)
+    Path(run.dir, "report.md").write_text(txt)  # written when the run ends; `hank report` only reads
+    print(txt)
     sys.exit(EXIT.get(st["status"], 1))
 
 
