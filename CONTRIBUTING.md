@@ -11,13 +11,13 @@ Thanks for helping with Handy Hank. This file says how to set up a checkout and 
   git clone https://github.com/Fr3nky88/handy-hank
   cd handy-hank
   python3 -m venv .venv
-  .venv/bin/pip install -e . pytest ruff
+  .venv/bin/pip install -e '.[images]' pytest ruff
   ```
 
 - Run the tests and the linter before opening a pull request:
 
   ```sh
-  .venv/bin/python -m pytest
+  PATH=$PWD/.venv/bin:$PATH .venv/bin/python -m pytest   # ruff on PATH: no test is skipped
   .venv/bin/ruff check .
   .venv/bin/ruff format --check .
   ```
