@@ -262,7 +262,7 @@ The local model runs commands without a human approving each step, so the worst 
 - **Blocked** — writes to git (no checkout, stash or reset of anyone's work; `commit: true` commits outside the sandbox) and Docker, unless `allow_docker: true` (the docker socket is masked otherwise)
 - **Not isolated** — the network is open, and the task's commands inherit your environment variables, API keys included: start Hank from a shell without secrets you would not show the model. A hidden home and a clean environment are on the [roadmap](https://github.com/Fr3nky88/handy-hank/blob/main/docs/ROADMAP.md).
 
-Set `sandbox: false` in the config only if you accept no isolation: every command then runs with your own permissions.
+Set `sandbox: false` in the config only if you accept no isolation: every command then runs with your own permissions. To report a vulnerability, see [SECURITY.md](https://github.com/Fr3nky88/handy-hank/blob/main/SECURITY.md).
 
 ## Real work: Hank built Hank
 
