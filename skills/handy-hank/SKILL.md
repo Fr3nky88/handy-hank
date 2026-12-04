@@ -30,6 +30,9 @@ result passed the same hidden checks, delegated or not (docs/EVIDENCE.md, "The A
 
 ## How
 
+Before the first run on a machine, after a change of model or server, or when a run pauses on a server error or the
+sandbox, run `hank doctor`: it probes the model and checks the machine, with a fix for each problem.
+
 1. Write the spec in YAML, outside the work folder:
 
    ```yaml

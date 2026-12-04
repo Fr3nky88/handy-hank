@@ -53,11 +53,27 @@ How the numbers are measured:
 | README | README and CONTRIBUTING from the sources (staged spec of 3 steps; a checker of the sections, links, YAML blocks, commands, config and spec keys, and every number with % or $ against EVIDENCE; one question on the later steps' titles, one interruption) | 168 | 118 | 4.76M / 58k | every check passed; closed with `finish` | 24 corrections of what no check could see: the sandbox "hides the home" (it is read-only), `hank say` "on a finished run" (refused), `hank status` "one line", a check timeout maximum that does not exist, `bench/ab.py` "needs an API key", `model: local-model` in the quickstart, the bench task descriptions, repeated paragraphs |
 | 18 | private tasks and the network (issue #3): `network: false`, `secrets:` masked for the foreman, `private: true` with local models only; 10 acceptance tests written by the foreman (3 steps; the first run lost to a check of the foreman's that selected no test, then a GPU crash; the last two steps in a second run, at 32k and then 64k after a second crash) | 171 | 76 | 5.30M / 99k | 182 tests green; every check passed; step 1 code right from the first run (its check could not pass) | the masked values cached before the state existed (a value could leak into early events: now set when the run starts); the web-tool filter and the secret lookup each written in one place; `hank status` masked once |
 | 19 | the review of each run in `hank stats` (issue #11): minutes from a run's end to its verdict and the foreman's tokens in them, from its session logs; 6 acceptance tests by the foreman (2 steps; ROCm engine after a GPU crash at step 33) | 104 | 86 | 3.70M / 90k | 188 tests green after the review | step 1 clean (8 steps); in step 2, 35 minutes on a constraint of the foreman's spec it could not meet: the new columns changed an existing test the spec forbade touching, so Hank hid the review columns when no session log was found; the foreman updated that test instead and read the session logs once for all runs (`hank stats` 12.5 s to 0.6 s over 181 runs and 70 MB of logs) |
+| 20 | `hank doctor` (issue #2): the model probed live with one request (does it answer, call tools, where its reasoning comes back, its context size), then the machine, each problem with a fix; 26 acceptance tests by the foreman (3 steps, one run, no pause; the step budget extended once at step 60) | 118 | 53 | 4.21M / 72k | every check passed; verdict fail; 216 tests green after the review | the code worked but was long: 456 lines, each check a five-key dict written out, rewritten to 232 with one helper; a made-up macOS fix (sandbox-exec comes with macOS, not with the Xcode tools); the context check dropped when the server is down; found by running it here: LM Studio answers a model id it does not know with its loaded model, now a warning |
 
 The first review measured by task 19's own code was task 19's: 3.2 minutes from the run's end to the verdict, 9,266
 output tokens of the foreman and 5.77M input tokens read. The input is mostly cache reads of a long session: the
 review reread a conversation of several hundred thousand tokens on each of its turns, so the reviewer's context
 weighs more than the diff it reads.
+
+Task 20, step by step. Step 1 (the command and the probe): Hank steps 1-32, 16 minutes. It read for 8 steps, one
+reply took 509 s and generated 15,982 tokens drafting the module, and `write_file` wrote it at step 9. Step 2 (the
+context size): steps 33-54, 8 minutes, 4 `edit_file`. Step 3 (the machine): steps 55-118, 28 minutes, with replies of
+398 s and 165 s. Against the spec, it added code through a python heredoc and a `cat >>` heredoc, and it ran
+`git stash` and `git stash pop` in the working copy to see whether a lint error was older than its change. That was
+harmless here: the stash came back at once, and the untracked files are not stashed. Then 30 steps (about 7 minutes) went to lines over 120
+characters, found with `awk` and fixed by 20 `edit_file` calls. Over the run: bash 72, edit_file 35, update_plan 4,
+read_file 3, finish 3, write_file 1. Two errors (an `edit_file` without `path`, both retried at once), no loop, 36.0k
+prompt tokens and 615 generated per request, median 8.2 s. Hank's own `hank doctor` run, inside its sandbox, failed
+the sandbox check, which is right: bubblewrap cannot start inside bubblewrap. The sandbox hides the home, so that run
+read the package defaults (`model: local-model`), and LM Studio answered as `inkling-2-mini` with an "ok" from the
+doctor; that case is now a warning. Run outside the sandbox, every check on this machine was ok. The review took 3.9 minutes from the run's end to the verdict: 12,401 output tokens and 1.15M input tokens, from
+the review's own session log (a workflow subagent's, given to `hank stats --sessions`). The GPU at its 260 W cap: at
+most 264 W and 91 °C junction, no crash.
 
 Task 18's machine trouble: the GPU (a Sapphire Nitro+ OC RX 6900 XT) fell off the PCIe bus four times that day, each
 time while LM Studio was processing a prompt. Not the VRAM: the fourth crash came at 32k context with 1.3 GiB free

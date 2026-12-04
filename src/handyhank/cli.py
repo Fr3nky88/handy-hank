@@ -1,6 +1,6 @@
 """hank — CLI for Handy Hank (argparse).
 
-Subcommands: run, resume, say, verdict, report, status, watch, list, lesson, stats, cost.
+Subcommands: run, resume, say, verdict, report, status, watch, list, lesson, stats, cost, doctor.
 Exit codes: 0 done, 3 paused for the foreman (a question, out of steps, a stall, a server error), 1 failed.
 """
 
@@ -19,6 +19,7 @@ import yaml
 
 from .agent import INTERRUPTED, Agent, answer_open_calls, answer_pause, new_state
 from .config import CFG, RUNS_DIR, USER_LESSONS_DIR
+from .doctor import checks as doctor_checks
 from .mcp import serve
 from .models import is_local, resolve
 from .prompts import detect_topics
@@ -260,6 +261,23 @@ def cmd_cost(a):
     print(json.dumps(total) if a.json else table([total]))
 
 
+def cmd_doctor(a):
+    try:
+        model = resolve(CFG, a.model)  # before any check: an unknown name exits as in `hank run`
+    except ValueError as e:
+        sys.exit(f"hank: {e}")
+    failed = False
+    for check in doctor_checks(model):
+        if a.json:
+            print(json.dumps(check), flush=True)
+        else:
+            print(f"{check['status']:<8} {check['name']}: {check['detail']}", flush=True)
+            if check["fix"]:
+                print(f"        fix: {check['fix']}", flush=True)
+        failed = failed or check["status"] == "fail"
+    sys.exit(1 if failed else 0)
+
+
 def finish_and_exit(run, st):
     if st["status"] == "done" and st["spec"].get("commit"):
         subprocess.run(["git", "add", "-A"], cwd=st["wt"])
@@ -352,6 +370,12 @@ def main():
     p.add_argument("--until", default="", help="ISO time in UTC (excluded)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_cost)
+    p = sub.add_parser(
+        "doctor", help="check the setup: probe the model live, then the machine; suggests fixes, never edits the config"
+    )
+    p.add_argument("--model", metavar="NAME")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_doctor)
     sub.add_parser("mcp", help="an MCP server on stdio over these commands, for agents that call tools").set_defaults(
         func=lambda a: serve()
     )

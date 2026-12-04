@@ -118,6 +118,9 @@ What the foreman reads at the end, from a real run of the small model on one RX 
    profile: small
    ```
 
+   Then run `hank doctor`: it sends the model one small request and checks the machine, and says how to fix what is
+   missing.
+
 4. Write a spec outside the work folder — for example `spec.yml` in your home directory or /tmp, with an absolute path to the project:
 
    ```yaml
@@ -247,6 +250,7 @@ checks: [{name: all-tests, cmd: python3 -m unittest -q}]   # run when the last s
 | `hank lesson <topic> <text...>` | Add a lesson for a topic (e.g. `video`, `3d`) to the system prompt |
 | `hank stats [--json] [--card] [--sessions PATH...] [ids...]` | Numbers per run, with the foreman's review: minutes from the run's end to its verdict, and the foreman's tokens in that time, from its Claude Code session logs (by default this folder's project); `--card` prints one row per model |
 | `hank cost [--since SINCE] [--until UNTIL] [--json] [paths...]` | Token usage in the foreman's session logs (each API call once); defaults to the newest Claude Code session of the current folder |
+| `hank doctor [--model NAME] [--json]` | Check the setup: probe the model live (does it answer, call tools, where its reasoning comes back, its context size), then the machine (the sandbox, ffmpeg, OpenSCAD, Node, playwright-core, Pillow, the web search backend); a fix for each problem, never a config change; exit code 1 when a check fails |
 | `hank mcp` | An MCP server on stdio over these commands, for agents that call tools (see "Using Hank from your coding agent") |
 
 ## Using Hank from your coding agent
