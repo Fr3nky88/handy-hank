@@ -77,10 +77,11 @@ def test_an_unknown_version_gets_the_servers_own(mcp):
 def test_the_current_revision(mcp):
     found = rpc(mcp, "server/discover", {"_meta": META})["result"]
     assert found["resultType"] == "complete" and MODERN in found["supportedVersions"]
-    assert "tools" in found["capabilities"]
+    assert "tools" in found["capabilities"] and found["ttlMs"] > 0 and found["cacheScope"]  # Codex needs both
     assert found["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "handyhank"
     listed = rpc(mcp, "tools/list", {"_meta": META}, id=2)["result"]
     assert listed["resultType"] == "complete" and {t["name"] for t in listed["tools"]} == TOOLS
+    assert listed["ttlMs"] > 0 and listed["cacheScope"]
     params = {"_meta": META, "name": "hank_status", "arguments": {"id": "no-such-run"}}
     result = rpc(mcp, "tools/call", params, id=3)["result"]
     assert result["resultType"] == "complete" and result["isError"] is True

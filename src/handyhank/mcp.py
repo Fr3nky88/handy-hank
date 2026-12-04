@@ -17,6 +17,7 @@ CURRENT, LEGACY = "2026-07-28", ["2025-11-25", "2025-06-18", "2025-03-26", "2024
 SUPPORTED = [CURRENT, LEGACY[0]]
 INFO = {"name": "handyhank", "version": __version__}
 CAPABILITIES = {"tools": {}}
+CACHE = {"ttlMs": 3_600_000, "cacheScope": "public"}  # 2026-07-28: how long a client may keep it (Codex needs it)
 ID = {"id": {"type": "string", "description": "the run id that hank_run returned"}}
 
 
@@ -119,7 +120,7 @@ def answer(method, params):
         raise RpcError(-32022, "Unsupported protocol version", {"supported": SUPPORTED, "requested": version})
     if method == "server/discover":
         meta = {"io.modelcontextprotocol/serverInfo": INFO}
-        return {"supportedVersions": SUPPORTED, "capabilities": CAPABILITIES, "_meta": meta}
+        return {"supportedVersions": SUPPORTED, "capabilities": CAPABILITIES, "_meta": meta, **CACHE}
     if method == "initialize":
         asked = params.get("protocolVersion")
         version = asked if asked in LEGACY else LEGACY[0]
@@ -127,7 +128,7 @@ def answer(method, params):
     if method == "ping":
         return {}
     if method == "tools/list":
-        return {"tools": [{"name": n, **t} for n, t in TOOLS.items()]}
+        return {"tools": [{"name": n, **t} for n, t in TOOLS.items()], **CACHE}
     if method == "tools/call":
         if params.get("name") not in TOOLS:
             raise RpcError(-32602, f"Unknown tool: {params.get('name')}")
