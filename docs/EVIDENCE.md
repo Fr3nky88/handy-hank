@@ -224,7 +224,7 @@ follows a lesson's recipe, not a tool's description.
 Six standard tasks in `bench/`, run by **Hank alone**: no foreman notes and no answers (a question or a pause would
 count as a failure), each run in a fresh work dir (a git repo made by the task's `setup.sh`). Date: 2026-12-03. Model:
 inkling-2-mini as in "Setup" above (IQ3_S, LM Studio, Vulkan, 64k context, temperature 0.2, profile small,
-`send_reasoning` on), on the machine above. Hank: the stable runner at commit `8744779`. Tools: the system Python 3.14.4
+`send_reasoning` on), on the machine above. Hank: the stable runner at commit `2ac9a27`. Tools: the system Python 3.14.4
 (Pillow, no other third-party package), ruff 0.17.6, ffmpeg 8.0.1. Commands, run from the repository (the first one
 once, the second for runs 2 and 3):
 
@@ -305,7 +305,7 @@ transient scope"), and OpenSCAD and trimesh are not installed, so the 3D task as
 | research-offline | 20 saved pages about a fictional ferry (official pages, a superseded fare page, a summer timetable, a blog, a forum, a tourist office); four questions as of 1 December 2026, answers in `answer.md` with file names cited next to them | the four key facts (a total computed from three pages, the crossing time, the first Sunday departure, the ship), each with a supporting page cited in its paragraph; no total from the outdated fares; the outdated page named; every cited page exists; the pages unchanged | the total from the 2025 fares, the online price, the price cited only to the outdated page, the summer departure, the tourist office's crossing time, a changed page |
 | long-chain | a staged spec (3 steps of 2 functions each, with their tests): parse an access log, count statuses and top paths, requests per UTC hour and a Markdown report in an exact form | per step (`check.sh N`): the tests pass and test each function so far; time zones across a year end and a leap day, malformed lines, ties, queries, the report on a log of its own and on an empty one | local time instead of UTC, the query kept in the path, ties not sorted by path, "line" for several bad lines, hours out of order, blank lines counted as bad |
 
-First runs, Hank alone (no notes, no answers), the stable runner at `839f4c5`, inkling-2-mini as in "Setup", one run
+First runs, Hank alone (no notes, no answers), the stable runner at `763e744`, inkling-2-mini as in "Setup", one run
 per task, 2026-12-03:
 
 | task | result | steps | minutes | requests | tokens per request (prompt / generated) | median model s | tools | notes |
@@ -316,7 +316,7 @@ per task, 2026-12-03:
 | web-page | pass | 11 | 3.3 | 10 | 8.7k / 531 | 11.2 | bash 4, browser 2, write_file, view_image, update_plan, run_checks, finish | read `check.sh` first; the page was right at its first write (step 4); one `browser` call with the URL inside a `goto` action and none at the top, fixed at the next step |
 | research-offline | pass | 11 | 3.2 | 9 | 11.9k / 638 | 10.3 | bash 6, update_plan 2, write_file, run_checks, finish | read all 20 pages with `cat` in loops, the Sundays with `date`, the total with python; no web search; every untrusted page named with its reason |
 | long-chain | pass | 34 | 11.9 | 33 | 10.8k / 702 | 8.4 | bash 22, update_plan 3, finish 3, run_checks 2, edit_file 2, write_file, read_file | the three steps each finished at the first `finish`; no budget extension (34 of 50 steps); one request of 196 s; tests appended through a python heredoc |
-| 3d-print-openscad | pass | 33 | 9.3 | 33 | 10.5k / 530 | 6.6 | bash 18, view_image 11, update_plan 2, write_file, finish | run later, on the runner at `9002c24`, after OpenSCAD was installed: a `difference()` of three cubes written at step 4, the check passed at step 7; then 26 steps of preview renders with other cameras, 11 of them looked at |
+| 3d-print-openscad | pass | 33 | 9.3 | 33 | 10.5k / 530 | 6.6 | bash 18, view_image 11, update_plan 2, write_file, finish | run later, on the runner at `55c2964`, after OpenSCAD was installed: a `difference()` of three cubes written at step 4, the check passed at step 7; then 26 steps of preview renders with other cameras, 11 of them looked at |
 
 **The 3D limit: thinking instead of writing.** In the first run the model planned at step 1 (322 s, 12k tokens of
 reasoning for a five-line plan), read `check.sh` at step 2, and then wrote four replies of 16,384 tokens each (the
@@ -329,13 +329,13 @@ and the setup played no part in the failure (nothing was written for them to jud
 its rays and edge rules are what the model tried to satisfy in its head. The attempted fix, from the owner's wording: after a
 cut reply the harness now says "Stop analysing: write your current draft to a file now with write_file or edit_file,
 even if unfinished, then run it. The checks and errors will tell you what is wrong.", and the small profile's lesson
-says "Verify by running code, not by reasoning it through in your head" (commit `9002c24`). Reruns with that runner,
+says "Verify by running code, not by reasoning it through in your head" (commit `55c2964`). Reruns with that runner,
 same task, same spec, no notes:
 
 | run | runner | result | steps | minutes | requests | replies cut | tokens generated |
 |---|---|---|---|---|---|---|---|
-| before | `839f4c5` (old CUT text) | fail, paused by the stall detector | 2 | 35.1 | 6 | 4 (16,384 tokens, about 440 s each) | 77,727 |
-| after | `9002c24` (new CUT text and lesson line) | fail, stopped by the foreman | 1 | 20.6 | 3 | 2 (about 430 s each), the third reply stopped after 6 minutes | 32,860 |
+| before | `763e744` (old CUT text) | fail, paused by the stall detector | 2 | 35.1 | 6 | 4 (16,384 tokens, about 440 s each) | 77,727 |
+| after | `55c2964` (new CUT text and lesson line) | fail, stopped by the foreman | 1 | 20.6 | 3 | 2 (about 430 s each), the third reply stopped after 6 minutes | 32,860 |
 
 The new wording had no effect: the reply after it went on with the proof (it was working out the faces of the ledge
 again when it was cut), so the instruction is not heard while the model thinks. The second rerun was not started, to
@@ -426,8 +426,8 @@ recent result: a grep line or the model's own wrong path read as the environment
 Hank was tuned almost only on inkling-2-mini. Task 16b ran the benchmark with three other models the owner had
 downloaded, to see what holds for any model and what was inkling's. Setup: LM Studio on the same machine (Radeon RX
 6800 XT, 16 GB, about 2.1 GB of it taken by the desktop), each model F16 or as downloaded, one at a time, parallel 1,
-temperature 0.2 as for inkling, a separate config through `HANDYHANK_CONFIG`, the stable runner at `77aa9bf` (spark,
-minicpm), `99e195c` (qwen) and `6b82273` (qwen's two reruns), one run per task, 2026-12-03. spark ran all thirteen
+temperature 0.2 as for inkling, a separate config through `HANDYHANK_CONFIG`, the stable runner at `3ad0bac` (spark,
+minicpm), `8de5b82` (qwen) and `850f405` (qwen's two reruns), one run per task, 2026-12-03. spark ran all thirteen
 tasks; minicpm and qwen ran the six easy ones only, because the full set took about five hours with spark (owner).
 
 | model | size, context | easy six | all thirteen | minutes, easy six | generated per request (median) | median model s | cut replies |
@@ -451,12 +451,12 @@ What the runs show:
   rebuilds a `Counter` in four lines where one would do. Its data script is short and clean. In api-change it edited
   the benchmark's source files (`bench/api-change/files/`) instead of its work dir: the write guard refused five writes
   and it then spent about 40 bash calls trying to get around the refusal, until the budget pause. The diagnosis named
-  the environment; it now names the spec or the path (commit `99e195c`).
+  the environment; it now names the spec or the path (commit `8de5b82`).
 - **qwen used the fewest steps** (8 to 16 on the easy six). Its two failures at 32k were not the model's: LM Studio's
   engine died during generation ("Channel Error ... terminated" in the server log) and the server answered HTTP 400.
   LM Studio's own estimate for this model is 14.0 GiB at 32k and 13.4 GiB at 24k, with about 14.2 GiB free; both
   tasks passed at 24k with no crash. Hank marked those runs failed because a 4xx meant "the request is wrong"; such an
-  error now pauses the run with the server's message (commit `6b82273`).
+  error now pauses the run with the server's message (commit `850f405`).
 - **The checks verify that the code works, not that it is well written.** The foreman's review stays needed with
   small models.
 
@@ -490,7 +490,7 @@ have Hank or the subagent do it, then review the result and fix what is wrong. W
 
 The tasks are 9, each with hidden checks: the 8 of the bench (bugfix, feature, data, api-change, lint, video, refactor,
 3d-print) and long-chain, a module of six functions with their tests (about 300 lines, a staged spec). Hank ran
-inkling-2-mini at 64k on one RX 6800 XT. Each row records the Hank commit installed: `eaeddd7` for every Hank row in
+inkling-2-mini at 64k on one RX 6800 XT. Each row records the Hank commit installed: `d2fd22a` for every Hank row in
 the tables.
 
 The models cannot cheat:
@@ -554,7 +554,7 @@ What it shows:
 - **A spec that spells the code out saves little.** The refactor specs described each function: the foreman's output
   fell only 11% and 4%.
 - **Hank is the slowest arm:** 5 to 8 times the foreman alone, 3 to 4 times the Haiku arm.
-- **Per-task figures are single runs and move a lot.** On the 13 tasks run with both the old Hank (`f6b62bf`, the first
+- **Per-task figures are single runs and move a lot.** On the 13 tasks run with both the old Hank (`f6a5c66`, the first
   A/B) and the new one, the foreman's cost moved from -35% to +39% on 12 of them, without following Hank's work. In the full
   context, bugfix cost the foreman 26% more while Hank generated 72% fewer tokens. In the fresh session, video cost
   117% more: the foreman's own check script was wrong, so it stopped Hank mid-run to fix the script. Read the totals,
@@ -577,7 +577,7 @@ Quality, beyond the checks:
 
 Friction found:
 - 3 of the 18 first `hank run` calls crashed on the spec with a traceback: twice a staged spec without a top-level
-  goal, once an unquoted `: ` in a check. Since `9be17ac` the goal is optional when every step has one, and a wrong
+  goal, once an unquoted `: ` in a check. Since `dcf8ef0` the goal is optional when every step has one, and a wrong
   spec is refused with one message before any setup.
 - The first A/B found the `view_image` path bug (next section) and a check that called a flat-colour chart "blank":
   the data check now decodes the PNG, and the first A/B was scored again.
@@ -598,13 +598,13 @@ prompt processing; about 37-42 generated tokens/s against 150-250 for the Haiku 
 tools' time). On 7 of 8 tasks Hank generated about as many tokens as Haiku, so the gap is speed plus more requests:
 3-5 of each task's requests were ritual (update_plan, run_checks right before finish, which runs the checks itself),
 and inkling put one tool call in 86% of its replies. A harness bug showed up too: without the sandbox, view_image
-looked for `/tmp/...` in the run's tmp dir (fixed in `66e349b`; the A/B runs Hank without its own sandbox).
+looked for `/tmp/...` in the run's tmp dir (fixed in `10dd6d8`; the A/B runs Hank without its own sandbox).
 
-From the trajectories of Opus and Haiku, a candidate method (`4acca90`): a small project's files read at once with
+From the trajectories of Opus and Haiku, a candidate method (`b1c1b72`): a small project's files read at once with
 one command (search a big one), independent calls in one reply, a plan only on tasks of several parts, finish runs
 the checks, nothing the task does not ask for, a look at git status before finish, tests beyond the given ones (a
 refactor compared with the original from git). Measured on the bench, Hank alone, inkling-2-mini at 64k, against the
-runner it would replace (`f6b62bf`), two runs each with the order swapped in the second: 7 tasks the ideas came from
+runner it would replace (`f6a5c66`), two runs each with the order swapped in the second: 7 tasks the ideas came from
 (A) and 3 they did not (B: multifile-bug, research-offline, web-page). Each run's system prompt was checked against its
 label and every check run again on its work dir (one web-page check failed once on a re-run, then passed 9 of 9: a
 rare flake of the Chrome-driven check; a web-page failure counts only if it repeats).
@@ -612,15 +612,15 @@ rare flake of the Chrome-driven check; a web-page failure counts only if it repe
 What each line did on the 6 code tasks (12 runs each, old against candidate): update_plan 18 to 3 calls; git
 status/diff 4 to 20 (the files touched were already right); replies with several calls 9 of 139 to 9 of 138 (inkling
 ignores the line); run_checks 7 to 6; comparisons with the original from git 2 to 5, with more generated tokens and
-the same diffs. The final method (`af2604a`) keeps the plan rule, the finish wording, reading a small project at once
+the same diffs. The final method (`237c8d7`) keeps the plan rule, the finish wording, reading a small project at once
 and "no file the task does not ask for", drops the other three, and asks for a final summary of at most 5 short lines
 (the median was 128 words; the foreman reads it).
 
 | version | tasks | passed | steps | requests | minutes | tokens generated |
 |---|---|---|---|---|---|---|
-| old (`f6b62bf`) | A, 7 x 2 | 14/14 | 177 | 166 | 31.9 | 70,062 |
-| candidate (`4acca90`) | A | 14/14 | 166 | 153 | 34.6 | 77,520 |
-| final (`af2604a`) | A | 14/14 | 143 | 132 | 24.7 (-23%) | 53,740 (-23%) |
+| old (`f6a5c66`) | A, 7 x 2 | 14/14 | 177 | 166 | 31.9 | 70,062 |
+| candidate (`b1c1b72`) | A | 14/14 | 166 | 153 | 34.6 | 77,520 |
+| final (`237c8d7`) | A | 14/14 | 143 | 132 | 24.7 (-23%) | 53,740 (-23%) |
 | old | B, 3 x 2 | 6/6 | 83 | 80 | 18.3 | 40,733 |
 | candidate | B | 6/6 | 70 | 70 | 18.6 | 41,925 |
 | final | B | 6/6 | 65 | 65 | 12.5 (-32%) | 27,564 (-32%) |
@@ -683,7 +683,7 @@ those of its topics (the spec's `topics:`, else the detected ones; `package.json
 the spec names in `tools:`. The `glob` tool was removed in the same task. Tool schemas per request, as JSON
 characters, a model without vision:
 
-| task | before (commit 0cdc3e5) | after |
+| task | before (commit 1cd69ed) | after |
 |---|---|---|
 | plain (no topics) | 16 tools, 6,169 chars | 9 tools, 3,475 chars |
 | `topics: [research]` | 16 tools, 6,169 chars | 11 tools, 4,083 chars |
