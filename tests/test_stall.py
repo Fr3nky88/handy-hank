@@ -3,11 +3,9 @@
 import json
 from pathlib import Path
 
-import pytest
 import yaml
 from conftest import call, events, hank, reply, run_id
 
-from handyhank.agent import explores
 from handyhank.models import PROFILES
 
 WRITE = reply([call("write_file", path="hello.txt", content="hi\n")])
@@ -122,18 +120,3 @@ def test_a_stall_after_the_warning_pauses_and_resume_continues(tmp_path, fake, s
     assert r.returncode == 0, r.stdout + r.stderr
     assert seen[4]["messages"][-1] == {"role": "user", "content": "FOREMAN ANSWER:\n" + answer}
     assert len(stalls(tmp_path)) >= 1
-
-
-@pytest.mark.parametrize(
-    ("name", "args", "reads"),
-    [
-        ("read_file", {"path": "a.py"}, True),
-        ("bash", {"command": "sed -n 1,20p a.py"}, True),
-        ("bash", {"command": "cat a.py"}, True),
-        ("bash", {"command": "cat > a.py <<EOF\nx\nEOF"}, False),
-        ("bash", {"command": "sed -i s/a/b/ a.py"}, False),
-        ("bash", {"command": ".venv/bin/python -m pytest -q"}, False),
-    ],
-)
-def test_reading_through_bash_counts_as_reading(name, args, reads):
-    assert explores(name, args) is reads

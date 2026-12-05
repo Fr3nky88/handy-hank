@@ -83,6 +83,7 @@ What the foreman reads at the end, from a real run of the small model on one RX 
 - Staged specs — `steps:` split a long task into steps, each with its own goal and optional checks; a finished step restarts the conversation at the next one.
 - Dynamic budget segments — when a segment's `max_steps` runs out, the checks are scored and the run gets another segment while they improve (at most 4), else it pauses for the foreman.
 - Stall detection — repeated action, repeated error, monologue and ping-pong patterns trigger a warning, then a pause.
+- Guards by effect — a step is progress only when it changed the content of a file of the work; after 12 steps without one (small profile) reads are blocked and a command's output is withheld; a bash command that puts files the run changed back to an older version (committed, or as at the run's start) is named in its result, and their content from before is saved under the run's tmp (hank-saved) to copy back; after each edit_file or write_file the project's own formatter runs on the file.
 - Lessons per topic, profile and model — short facts injected into the system prompt; `hank lesson` adds one after each correction.
 - Judge checks — for results only a viewer can verify (a chart is readable): a fresh request to the worker's or another model with criteria and files.
 - Run history — every run recorded in its own folder (state, events, log); `hank stats` numbers per run, `--card` report card, `hank cost` foreman-side token ledger.
@@ -165,6 +166,7 @@ The config file is `~/.config/handyhank/config.yml` (or `$HANDYHANK_CONFIG`); th
 | `max_tokens` | Reply cap per request in tokens (default: `24000`) | `max_tokens: 24000` |
 | `timeout` | Seconds per request (default: `1800`) | `timeout: 1800` |
 | `retry_waits` | Waits between retries on server errors, in seconds (default: `[5, 20, 60]`) | `retry_waits: [5, 20, 60]` |
+| `format` | A formatter command per file suffix, with `{file}` for the file's path, run on each file Hank edits; an empty value turns one off (default: none — ruff, black, prettier, gofmt and rustfmt run when the project configures them) | `format: {.java: "google-java-format -i {file}"}` |
 
 Several endpoints — the top level keeps working as a single "default" model; with `models`, the spec's `model:` picks one and `default_model` sets the fallback:
 
@@ -183,6 +185,23 @@ models:
     api_key_env: OPENAI_API_KEY
 default_model: fast
 ```
+
+### Formatters
+
+A `format` mapping runs the project's own formatter on each file Hank edits — one line per language:
+
+```yaml
+format:
+  .py: "ruff format {file}"        # or black -q {file}
+  .js: "node_modules/.bin/prettier --write {file}"
+  .ts: "node_modules/.bin/prettier --write {file}"
+  .go: "gofmt -w {file}"
+  .rs: "rustfmt --edition 2021 {file}"
+  .java: "google-java-format -i {file}"
+  .md: ""                           # none
+```
+
+The defaults run only when the project configures the tool and its binary is there: ruff for a [tool.ruff] or [tool.ruff.*] table in pyproject.toml, a ruff.toml or .ruff.toml; black for [tool.black] in pyproject.toml; prettier for a .prettierrc*, prettier.config.js/.mjs/.cjs or prettier in package.json, with node_modules/.bin/prettier; gofmt for go.mod; rustfmt for Cargo.toml; never a formatter the project does not use, since it would rewrite the whole file. A formatter that fails or is missing is noted in the tool's result and never blocks the edit. A formatter does not split long strings, so keep long texts in constants — measured: in task 21 about 40 steps went to cutting long lines for ruff's E501 one edit at a time.
 
 ## The task spec
 
@@ -212,6 +231,7 @@ The foreman writes the spec in YAML, outside the work folder. Every field (one l
 - `private` — `true` for data that must not leave your network: no network, as above, and `hank run` refuses the task unless the model and the judge model are on this machine or its local network. Example: `private: true`
 - `judge_model` — picks one of the configured models for judge checks (default: the worker's model). Example: `judge_model: big`
 - `max_steps` — overrides the profile's steps per segment; the profile's other knobs (`max_explore`, `plan_every`, `max_segments`, the `stall_*` thresholds) can be overridden the same way. Example: `max_steps: 40`
+- `format` — a formatter command per file suffix for this task; it wins over the config's. Example: `format: {.py: "ruff format {file}"}`
 
 Each check in `checks:` (and each step's own `checks:`) has a `name` and either a `cmd` or a `judge`:
 
@@ -250,7 +270,7 @@ checks: [{name: all-tests, cmd: python3 -m unittest -q}]   # run when the last s
 | `hank lesson <topic> <text...>` | Add a lesson for a topic (e.g. `video`, `3d`) to the system prompt |
 | `hank stats [--json] [--card] [--sessions PATH...] [ids...]` | Numbers per run, with the foreman's review: minutes from the run's end to its verdict, and the foreman's tokens in that time, from its Claude Code session logs (by default this folder's project); `--card` prints one row per model |
 | `hank cost [--since SINCE] [--until UNTIL] [--json] [paths...]` | Token usage in the foreman's session logs (each API call once); defaults to the newest Claude Code session of the current folder |
-| `hank doctor [--model NAME \| --all] [--json]` | Check the setup: probe the model live — does it answer, call tools, where its reasoning comes back, tokens per second, the request field that makes the model think less, whether the chat template renders the reasoning sent back (send_reasoning), whether the server accepts images (vision) and the quantization the server reports — then the machine (the sandbox, ffmpeg, OpenSCAD, Node, playwright-core, Pillow, the web search backend); `--all` checks every configured model first; a fix for each problem, never a config change; exit code 1 when a check fails. See [Model server setup](https://github.com/Fr3nky88/handy-hank/blob/main/docs/MODEL-SERVER.md) |
+| `hank doctor [--model NAME \| --all] [--json]` | Check the setup: probe the model live — does it answer, call tools, where its reasoning comes back, the time to the first token and the tokens per second after it (one streamed request), the request field that makes the model think less, whether the chat template renders the reasoning sent back (send_reasoning), whether the server accepts images (vision) and the quantization the server reports — then the machine (the sandbox, ffmpeg, OpenSCAD, Node, playwright-core, Pillow, the web search backend); `--all` checks every configured model first; a fix for each problem, never a config change; exit code 1 when a check fails. See [Model server setup](https://github.com/Fr3nky88/handy-hank/blob/main/docs/MODEL-SERVER.md) |
 | `hank mcp` | An MCP server on stdio over these commands, for agents that call tools (see "Using Hank from your coding agent") |
 
 ## Using Hank from your coding agent

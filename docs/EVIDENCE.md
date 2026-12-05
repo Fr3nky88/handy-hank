@@ -55,6 +55,7 @@ How the numbers are measured:
 | 19 | the review of each run in `hank stats` (issue #11): minutes from a run's end to its verdict and the foreman's tokens in them, from its session logs; 6 acceptance tests by the foreman (2 steps; ROCm engine after a GPU crash at step 33) | 104 | 86 | 3.70M / 90k | 188 tests green after the review | step 1 clean (8 steps); in step 2, 35 minutes on a constraint of the foreman's spec it could not meet: the new columns changed an existing test the spec forbade touching, so Hank hid the review columns when no session log was found; the foreman updated that test instead and read the session logs once for all runs (`hank stats` 12.5 s to 0.6 s over 181 runs and 70 MB of logs) |
 | 20 | `hank doctor` (issue #2): the model probed live with one request (does it answer, call tools, where its reasoning comes back, its context size), then the machine, each problem with a fix; 26 acceptance tests by the foreman (3 steps, one run, no pause; the step budget extended once at step 60) | 118 | 53 | 4.21M / 72k | every check passed; verdict fail; 216 tests green after the review | the code worked but was long: 456 lines, each check a five-key dict written out, rewritten to 232 with one helper; a made-up macOS fix (sandbox-exec comes with macOS, not with the Xcode tools); the context check dropped when the server is down; found by running it here: LM Studio answers a model id it does not know with its loaded model, now a warning |
 | 21 | the rest of `hank doctor`'s model probe (issue #2): tokens per second, the request field that makes the model think less, whether the chat template renders the reasoning sent back, vision, the context and quantization the server reports (LM Studio, llama.cpp, Ollama, vLLM), `--all`, and docs/MODEL-SERVER.md; 18 acceptance tests by the foreman (4 steps, one run, two pauses after cut replies, one steer) | 240 | 119 | 8.99M / 170k | paused out of steps in step 4 with lint and one test red; verdict fail; 234 tests green after the review | `contextlib` used without its import (fixed by the main session); the effort check named one field of the four it tried; runs skipped Ollama's context to get past the end-to-end tests' own fake server, which the foreman's spec had missed (that server now answers 404 off the chat path, and runs read Ollama's context as the spec asked); the quantization's bits with one regular expression instead of a 9-line loop; a `|` that split the README's command table |
+| 22 | guards that look at the effect and the project's formatter (issue #12), `hank doctor`'s speed from one streamed request (#2): a step is progress only when the content of a file of the work changed, a command's output withheld while blocked, a command that puts changed files back to an older version named with a saved copy, the formatter after each `edit_file` and `write_file` (the spec's or the config's `format`, else ruff, black, prettier, gofmt or rustfmt when the project configures them); 22 acceptance tests by the foreman (4 steps, one run; two steers, one extra segment, one question) | 270 | 143 | 9.42M / 165k | every check passed; verdict pass; 249 tests green after the review | the work state's cache was reset by every read step, so the next command re-hashed every file of the work (now kept, as the spec asked); the cleanup of the saved copies (11 lines to 6) and the doctor's token test (20 lines to 10) made shorter; a README typo |
 
 The first review measured by task 19's own code was task 19's: 3.2 minutes from the run's end to the verdict, 9,266
 output tokens of the foreman and 5.77M input tokens read. The input is mostly cache reads of a long session: the
@@ -94,6 +95,28 @@ template renders the reasoning sent back (+486 prompt tokens), images accepted, 
 Studio, and IQ3_S a warning, as the owner chose. The review took 8.6 minutes from the run's end to the verdict:
 18,265 output tokens and 2.79M input tokens, from this project's session logs (the main session's fix included). The
 GPU at its 260 W cap: at most 268 W and 81 °C junction, no crash.
+
+Task 22, step by step. Step 1 (the work state by content, the block by effect): Hank steps 1-62, 45 minutes. It read for
+13 steps until the old guard blocked it, made two one-line edits to the same line, then read the same files again for
+about 20 steps. At 28 minutes a foreman note (stop reading; one `edit_file` per reply, the first four edits named in
+order) got it going, and the step closed 17 minutes later. Step 2 (the put-back note, the lesson line): steps 63-105, 26
+minutes, the same pattern: 22 steps of whole-file reads and no edit, then it tried to get around the old guard with
+`echo hello && pwd` and a `sed` into /tmp, the gaming this task removes. A second note with six edits and their anchors
+closed it 16 minutes later. Step 3 (the formatter): steps 106-160, 30 minutes, no note; three `edit_file` calls passed
+the word "old" as the text to replace. Step 4 (the doctor's speed, the docs): steps 161-270, 41 minutes with two pauses.
+It ran out of steps at the cap of 4 segments with the docs check red; the foreman resumed it with one more segment and
+the README edits with their line anchors. Then it asked about a parenthesis in the spec that was the foreman's
+instruction, not README text, which it had copied into the README; the answer was to replace it with the list it
+described. Over the run: bash 175, edit_file 70, read_file 14, update_plan 5, finish 4, run_checks 1, ask_foreman 1; 22
+results blocked by the old guard, 3 `edit_file` calls without `path`, no loop; 34.9k prompt tokens and 612 generated per
+request, median 9.7 s, 6 replies over 180 s (183-259 s, 5.5k-8.6k generated tokens each). The runner was the previous
+version, so this run had neither the new guard nor the formatter. Run here after the review, `hank doctor` read 40.7
+tokens/s with the first token in 0.16 s. A 12-step run on a scratch project with `[tool.ruff]` showed both formatter
+notes: "failed (rc=127)" while `.venv/bin/ruff` was a link into the home the sandbox hides, and "left test_calc.py as it
+was" with the binary itself. After the failure note inkling spent steps 4-9 looking for ruff. The review took 7.1
+minutes from the run's end to the verdict: 15,532 output tokens and 1.58M input tokens, from the review's own session
+log (a workflow subagent's, given to `hank stats --sessions`). The GPU at its 260 W cap: at most 266 W and 81 °C
+junction, no crash.
 
 Task 18's machine trouble: the GPU (a Sapphire Nitro+ OC RX 6900 XT) fell off the PCIe bus four times that day, each
 time while LM Studio was processing a prompt. Not the VRAM: the fourth crash came at 32k context with 1.3 GiB free

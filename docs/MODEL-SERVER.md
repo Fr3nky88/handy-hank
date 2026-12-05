@@ -11,8 +11,11 @@ then the machine. With `--json` each check names its model in "model" (none for 
 - **tool_calls**: did that reply call the tool?
 - **reasoning**: where the reasoning comes back (apart from the content in `reasoning_content` or `reasoning`, or inside
   the content as `<think>...</think>`).
-- **speed**: tokens/s — completion tokens of the probe over its seconds; it includes prompt processing and model
-  loading on the first request.
+- **speed**: one streamed request (the probe's, with `stream: true`): the time to the first token and the tokens per
+  second after it, from the usage of the last chunk when the server reports it, else the chunks counted; unknown when
+  the server does not stream. The old measure, completion tokens over the probe's seconds, read 17.7 tokens/s for
+  inkling-2-mini (79 tokens in 4.5 s), while it generates 31-43 tokens/s on long replies (task 21's log). Measured here
+  on 2026-12-05: 40.7 tokens/s, first token in 0.16 s (66 tokens streamed).
 - **effort**: which request field makes the model think less (see below).
 - **send_reasoning**: whether the chat template renders the reasoning Hank sends back — two POSTs of the same short
   history, without then with `reasoning_content`; growth in prompt tokens says it keeps it.

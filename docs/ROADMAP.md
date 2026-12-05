@@ -6,13 +6,14 @@ in [EVIDENCE](EVIDENCE.md). This is what comes next, roughly in order.
 ## Next
 
 1. **`hank doctor`, the rest.** It exists: one live request tells whether the server answers, and with the configured
-   model; whether the model calls tools; where its reasoning comes back; tokens per second; the request field that makes
-   the model think less; whether the chat template renders the reasoning sent back (`send_reasoning`); whether the
-   server accepts images (vision); and the context size, read from LM Studio, llama.cpp, Ollama or vLLM when possible —
-   a configured `context_tokens` is checked against what the server reports — plus the quantization the server reports.
-   Then the machine: does the sandbox start, folders of PATH under /tmp, ffmpeg, OpenSCAD, Node, playwright-core,
-   Pillow, SearXNG. Each problem comes with a fix. `--all` checks every configured model first; see
-   [Model server setup](https://github.com/Fr3nky88/handy-hank/blob/main/docs/MODEL-SERVER.md). Left:
+   model; whether the model calls tools; where its reasoning comes back; the time to the first token and the tokens per
+   second after it; the request field that makes the model think less; whether the chat template renders the reasoning
+   sent back (`send_reasoning`); whether the server accepts images (vision); and the context size, read from LM Studio,
+   llama.cpp, Ollama or vLLM when possible — a configured `context_tokens` is checked against what the server reports —
+   plus the quantization the server reports. Then the machine: does the sandbox start, folders of PATH under /tmp,
+   ffmpeg, OpenSCAD, Node, playwright-core, Pillow, SearXNG. Each problem comes with a fix. `--all` checks every
+   configured model first;
+   see [Model server setup](https://github.com/Fr3nky88/handy-hank/blob/main/docs/MODEL-SERVER.md). Left:
    - the checks inside the sandbox, each tool run through it;
    - the model's recommended sampling against Hank's temperature, and a per-model effort line in the system prompt;
    - the Brave key file, Blender and Chrome, and a live `sandbox-exec` run on macOS;
@@ -26,7 +27,9 @@ in [EVIDENCE](EVIDENCE.md). This is what comes next, roughly in order.
    - real runs with each agent, beyond Claude Code;
    - `hank cost` for Codex's session logs.
 5. **Code quality of small models.** Lesson lines, linter rules in the checks and a self-review of the diff. Each is
-   measured on tasks it was not written for.
+   measured on tasks it was not written for. Done in issue #12: the project's own formatter runs after each edit; the
+   guards look at the effect of a step, not the shape of its command; a command that puts changed files back to an older
+   version is named, with a saved copy to restore. Left of #12: the measurement on `bench/` before and after.
 6. **Speed.**
    - Streaming with an idle timeout.
    - Old tool outputs collapsed to one line, measured against the prompt cache.

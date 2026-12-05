@@ -5,12 +5,14 @@ import base64
 import contextlib
 import difflib
 import glob
+import hashlib
 import html
 import io
 import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -102,6 +104,121 @@ def offered(tools, spec):
     """The tools a task gets: core, by topic and by name (pick), without the web tools when it has no network."""
     picked = pick(tools, spec.get("topics") or [], spec.get("tools") or ())
     return {n: f for n, f in picked.items() if not (n in WEB_TOOLS and no_network(spec))}
+
+
+FORMAT_CHANGED = "HARNESS: the formatter ({cmd}) changed {path}: re-read it before the next edit_file."
+FORMAT_SAME = "HARNESS: the formatter ({cmd}) left {path} as it was."
+FORMAT_FAILED = "HARNESS: the formatter ({cmd}) failed (rc={rc}): {output}"
+
+
+def _venv_or_path(wt, name):
+    """The command prefix for ruff/black: .venv/bin/<name> when executable in the project, else <name> on PATH."""
+    venv = os.path.join(wt, ".venv", "bin", name)
+    if os.path.isfile(venv) and os.access(venv, os.X_OK):
+        return f".venv/bin/{name}"
+    if shutil.which(name):
+        return name
+    return None
+
+
+def _pyproject_has(wt, line):
+    try:
+        text = Path(wt, "pyproject.toml").read_text()
+    except OSError:
+        return False
+    return any(row.strip().startswith(line) for row in text.splitlines())
+
+
+def _ruff(wt):
+    if not (
+        os.path.isfile(os.path.join(wt, "ruff.toml"))
+        or os.path.isfile(os.path.join(wt, ".ruff.toml"))
+        or _pyproject_has(wt, "[tool.ruff")
+    ):
+        return None
+    name = _venv_or_path(wt, "ruff")
+    return f"{name} format {{file}}" if name else None
+
+
+def _black(wt):
+    if not _pyproject_has(wt, "[tool.black]"):
+        return None
+    name = _venv_or_path(wt, "black")
+    return f"{name} -q {{file}}" if name else None
+
+
+def _package_json_has_prettier(wt):
+    try:
+        data = json.loads(Path(wt, "package.json").read_text())
+    except Exception:
+        return False
+    if not isinstance(data, dict):
+        return False
+    if "prettier" in data:
+        return True
+    for key in ("dependencies", "devDependencies"):
+        deps = data.get(key)
+        if isinstance(deps, dict) and "prettier" in deps:
+            return True
+    return False
+
+
+def _prettier(wt):
+    try:
+        root = os.listdir(wt)
+    except OSError:
+        return None
+    configured = (
+        any(f.startswith(".prettierrc") and os.path.isfile(os.path.join(wt, f)) for f in root)
+        or any(
+            os.path.isfile(os.path.join(wt, f))
+            for f in ("prettier.config.js", "prettier.config.mjs", "prettier.config.cjs")
+        )
+        or _package_json_has_prettier(wt)
+    )
+    if not configured:
+        return None
+    binp = os.path.join(wt, "node_modules", ".bin", "prettier")
+    if not (os.path.isfile(binp) and os.access(binp, os.X_OK)):
+        return None
+    return "node_modules/.bin/prettier --write {file}"
+
+
+def _gofmt(wt):
+    if not os.path.isfile(os.path.join(wt, "go.mod")) or not shutil.which("gofmt"):
+        return None
+    return "gofmt -w {file}"
+
+
+def _rustfmt(wt):
+    if not os.path.isfile(os.path.join(wt, "Cargo.toml")) or not shutil.which("rustfmt"):
+        return None
+    return "rustfmt --edition 2021 {file}"
+
+
+FORMATTERS = [
+    ((".py", ".pyi"), _ruff),
+    ((".py", ".pyi"), _black),
+    ((".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".css", ".scss", ".json", ".html", ".vue"), _prettier),
+    ((".go",), _gofmt),
+    ((".rs",), _rustfmt),
+]
+
+
+def format_command(spec, wt, rel):
+    """The command (with {file}) that formats `rel` (relative to the project), or None if there is none."""
+    ext = os.path.splitext(rel)[1]
+    for mapping in (spec.get("format"), CFG.get("format")):
+        if isinstance(mapping, dict) and ext in mapping:
+            v = mapping[ext]
+            return None if v is None or v == "" else v
+    for suffixes, builder in FORMATTERS:
+        if ext not in suffixes:
+            continue
+        cmd = builder(wt)
+        if cmd:
+            return cmd
+    return None
 
 
 class Toolbox:
@@ -314,6 +431,41 @@ class Toolbox:
             out += outlines([p], self.wt)
         return out
 
+    def _format(self, p):
+        """Run the project's formatter on a file just written; return one line for the result (or "" if none applies).
+
+        The edit is never blocked by it."""
+        rel = os.path.relpath(p, self.wt)
+        if rel == ".." or rel.startswith(".." + os.sep):
+            return ""  # not a file of the work (e.g. the run's tmp)
+        cmd = format_command(self.spec, self.wt, rel)
+        if not cmd:
+            return ""
+        command = cmd.replace("{file}", shlex.quote(rel))
+        try:
+            before = Path(p).read_bytes()
+            r = subprocess.run(
+                self._argv(command),
+                capture_output=True,
+                text=True,
+                timeout=30,
+                env=task_env(self.env, CFG.get("sandbox", True)),
+                cwd=self.wt,
+            )
+            out, rc = r.stdout + r.stderr, r.returncode
+        except subprocess.TimeoutExpired as e:
+            out = (e.stdout or "") if isinstance(e.stdout, str) else ((e.stdout or b"").decode(errors="replace"))
+            err = e.stderr or ""
+            out += err if isinstance(err, str) else err.decode(errors="replace")
+            rc = "timeout 30s"
+        except Exception:
+            return ""
+        if isinstance(rc, str) or rc != 0:
+            return FORMAT_FAILED.format(cmd=command, rc=rc, output=out[-300:].strip())
+        after = Path(p).read_bytes() if os.path.exists(p) else b""
+        line = FORMAT_CHANGED if before != after else FORMAT_SAME
+        return line.format(cmd=command, path=rel)
+
     @tool
     def write_file(
         self, path: Annotated[str, "file path, relative to the project"], content: Annotated[str, "full content"]
@@ -326,7 +478,8 @@ class Toolbox:
             return f"ERROR: {path} would not parse after this change ({err}); the file was not changed."
         os.makedirs(os.path.dirname(p), exist_ok=True)
         Path(p).write_text(content, encoding="utf-8")
-        return f"OK: wrote {path} ({len(content)} characters)"
+        line = self._format(p)
+        return f"OK: wrote {path} ({len(content)} characters)" + (f"\n{line}" if line else "")
 
     @tool
     def edit_file(
@@ -354,10 +507,13 @@ class Toolbox:
         if err:
             return f"ERROR: {path} would not parse after this change ({err}); the file was not changed."
         Path(p).write_text(new_txt, encoding="utf-8")
+        line = self._format(p)
         first = new_txt[: txt.index(old)].count("\n")  # 0-based line where the (first) change starts
         lines = new_txt.splitlines()[max(0, first - 2) : first + new.count("\n") + 3]
         numbered = "\n".join(f"{i}: {line}" for i, line in enumerate(lines, max(1, first - 1)))
-        return f"OK: edited {path} ({n if replace_all else 1} replacement(s))\n{numbered}"
+        return f"OK: edited {path} ({n if replace_all else 1} replacement(s))\n{numbered}" + (
+            f"\n{line}" if line else ""
+        )
 
     @tool
     def grep(
@@ -472,14 +628,37 @@ def outlines(paths, wt):
     return "".join(f"\n\nOUTLINE of {p.removeprefix(wt + '/')} {hint}:\n{o}" for p in paths[:3] if (o := outline(p)))
 
 
-def work_state(wt):
-    """A cheap fingerprint of the work tree: (relative path, mtime, size) of each file folder_files yields."""
-    state = set()
+def work_state(wt, known=None):
+    """The files folder_files yields as {relative path: (mtime, size, sha256 hexdigest of the content)}.
+
+    A file whose mtime and size match its entry in `known` keeps that digest without being read; any other file is
+    read and hashed. Files removed meanwhile are skipped.
+    """
+    state = {}
     for rel in folder_files(wt):
-        with contextlib.suppress(OSError):  # a file removed meanwhile
-            st = os.lstat(os.path.join(wt, rel))
-            state.add((rel, st.st_mtime, st.st_size))
+        try:
+            p = Path(wt, rel)
+            st = os.lstat(p)
+            if known is not None and rel in known:
+                mtime, size, digest = known[rel]
+                if mtime == st.st_mtime and size == st.st_size:
+                    state[rel] = (mtime, size, digest)
+                    continue
+            data = p.read_bytes()
+        except OSError:  # a file removed meanwhile
+            continue
+        state[rel] = (st.st_mtime, st.st_size, hashlib.sha256(data).hexdigest())
     return state
+
+
+def changed_files(before, after):
+    """The sorted relative paths whose content differs between two work states.
+
+    A file that appeared or disappeared counts; a touch without a change is not a change."""
+    keys = set(before) | set(after)
+    return sorted(
+        rel for rel in keys if before.get(rel, (None, None, None))[2] != after.get(rel, (None, None, None))[2]
+    )
 
 
 def contact_sheet(files, gap=10):

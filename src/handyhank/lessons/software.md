@@ -2,4 +2,4 @@
 - Use official tools when they exist (ng update, mvn, npm, automated migrations, formatters) instead of editing by hand.
 - Make minimal changes to code; do not change behavior or appearance beyond what is requested.
 - A major version bump can change behavior even if the build passes (different defaults, renamed components). Read the release notes of ALL intermediate versions, not just the first guide.
-- Leave git alone in the work folder: no stash, checkout, reset, restore or clean, which can lose the user's uncommitted work. To see the code before your changes, use git diff or git show HEAD:<file>.
+- Leave git alone in the work folder: no stash, checkout, reset, restore or clean, which can lose the user's uncommitted work. Never put your files back to an older version, through git (git show HEAD:<file> > <file>) or from a copy: it throws away your changes. To see the code before your changes, use git diff, or git show HEAD:<file> without writing it into the work. To isolate a failure, copy the project aside (cp -r . /tmp/try) and try there.

@@ -1,9 +1,14 @@
 """The agent loop: one Agent per run, tools by name, pause/finish via exceptions, state saved after every step."""
 
+import contextlib
+import hashlib
 import http.client
 import json
 import re
+import shlex
+import shutil
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -16,21 +21,26 @@ from .prompts import first_message, system_prompt
 from .secrets import values as secret_values
 from .stall import diagnose, stalled, step_key
 from .toolkit import Finished, Pause, schema, tool, tools_of
-from .tools import IMAGES, Toolbox, image_url, offered, run_checks, work_state
+from .tools import IMAGES, Toolbox, changed_files, image_url, offered, run_checks, work_state
 from .util import cut
 
 EXPLORE = {"read_file", "grep", "web_fetch", "web_search", "view_image"}  # read-only: count towards the block
-READS = re.compile(r"\s*(cat|head|tail|sed -n|grep|rg|ls|find|wc|tree)\b")  # bash commands that only read
-
-
-def explores(name: str, args: dict) -> bool:
-    """A read-only step, reading through bash included (it counts towards the reading block)."""
-    cmd = args.get("command", "") if name == "bash" else ""
-    return name in EXPLORE or (READS.match(cmd) is not None and ">" not in cmd)
-
 
 NEUTRAL = {"bash_output", "update_plan"}  # neither exploring nor progress
-EDITS = {"edit_file", "write_file"}  # progress; any other call only when it changed a file of the work
+BLOCKED = (
+    "HARNESS: BLOCKED: {n} steps without a change to the work's files: the result of this call is withheld. "
+    "Make the change the task needs with edit_file or write_file, or ask the foreman with ask_foreman."
+)
+WARNING = (
+    "WARNING: {n} steps without a change to the work's files; reading is blocked at {max}. "
+    "Make the change the task needs."
+)
+WARNING_NONE = "WARNING: {n} steps without a change to the work's files. Make the change the task needs."
+PUT_BACK = (
+    "HARNESS: this command put back to an older version (committed, or as at the run's start) files you had "
+    "changed: {files}. Hank saved them from before the command; to get your changes back, run: {cps}. Never put "
+    "your files back to an older version: to isolate a failure, copy the project aside and try there."
+)
 NO_TOOL = "HARNESS: You did not call any tool. Call the right tool for the next step (or finish)."
 CUT = (  # after a cut, act: more analysis is what overflowed the reply (3d-print, task 16a)
     "HARNESS: Your reply was cut off because it was too long. Stop analysing: write your current draft to a file "
@@ -47,11 +57,19 @@ def head_commit(wt: str) -> str:
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt, capture_output=True, text=True).stdout.strip()
 
 
+def saved_copy_path(run, step, rel):
+    """The path of the saved copy as the model's terminal sees it (the run's tmp is /tmp under the sandbox on Linux)."""
+    if CFG.get("sandbox", True) and sys.platform == "linux":
+        return f"/tmp/hank-saved/{step}/{rel}"
+    return str(Path(run.tmp, "hank-saved", str(step), rel))
+
+
 def new_state(spec: dict, wt: str, run) -> dict:
     """Fresh run state: the task, counters and the first two messages."""
     st = {
         "spec": spec, "wt": wt, "status": "running", "started": time.time(), "base_commit": head_commit(wt),
         "step": 0, "segment": 1, "score": 0, "no_tool": 0, "cuts": 0, "since_progress": 0, "ring": [],
+        "changed": {},
         "steps_done": [], "tokens": {"prompt": 0, "completion": 0, "requests": 0},
         "messages": [
             {"role": "system", "content": system_prompt(spec, wt, run.tmp)},
@@ -191,6 +209,7 @@ class Agent:
         self.plan_every = int(lim["plan_every"])
         self.max_segments = int(lim["max_segments"])
         self.stall = {k: lim[k] for k in STALL}
+        self.known = None
         self.tools = offered(tools_of(self.box, self), self.spec)
         if not self.model["vision"]:
             self.tools.pop("view_image")
@@ -268,11 +287,8 @@ class Agent:
         return True
 
     def call(self, name: str, args: dict) -> str:
-        if self.max_explore is not None and explores(name, args) and self.st["since_progress"] >= self.max_explore:
-            return (
-                f"HARNESS: BLOCKED: {self.st['since_progress']} read-only steps since your last change. Now act: edit "
-                "a file, run a command that changes one (a build, a script), or ask the foreman."
-            )
+        if self.max_explore is not None and name in EXPLORE and self.st["since_progress"] >= self.max_explore:
+            return BLOCKED.format(n=self.st["since_progress"])
         if name not in self.tools:
             return f"ERROR: unknown tool '{name}'"
         missing = [p for p in self.required[name] if p not in args]
@@ -290,16 +306,17 @@ class Agent:
         """Bookkeeping after a tool call, plus the reminders appended to its result."""
         st = self.st
         if name not in NEUTRAL:
-            if explores(name, args):
-                st["since_progress"] += 1
-            elif changed:
+            if changed:
                 st["since_progress"] = 0
+            else:
+                st["since_progress"] += 1
         note = f"\n\n[step {st['step']} of {st['segment'] * self.max_steps}]"
         if st.get("plan") and st["step"] % self.plan_every == 0:
             note += "\nYOUR PLAN:\n" + st["plan"]
-        if st["since_progress"] >= 10 and (self.max_explore is None or st["since_progress"] < self.max_explore):
-            text = "act now" if self.max_explore is None else f"reading blocks at {self.max_explore}"
-            note += f"\nWARNING: {st['since_progress']} read-only steps in a row; {text}."
+        n = st["since_progress"]
+        if n >= 10 and (self.max_explore is None or n < self.max_explore):
+            text = WARNING_NONE.format(n=n) if self.max_explore is None else WARNING.format(n=n, max=self.max_explore)
+            note += "\n" + text
         return note
 
     def read_inbox(self) -> bool:
@@ -392,8 +409,18 @@ class Agent:
                 f"[{st['step']}] {round(time.time() - t0)}s {name} {json.dumps(args, ensure_ascii=False)[:300]}"
             )
             t1, restart = time.time(), False
-            other = name not in NEUTRAL | EDITS and not explores(name, args)  # progress if it changed the work
-            before = work_state(self.wt) if other else None
+            other = name not in NEUTRAL and name not in EXPLORE  # progress if it changed a file of the work
+            before = after = None  # a read step takes no state and keeps the last one for the next
+            if other:
+                before = self.known = work_state(self.wt, self.known)
+            chg = st.setdefault("changed", {})
+            if name == "bash" and other:
+                for rel in list(chg):  # a copy of every file the run changed, saved from before the command
+                    src = Path(self.wt, rel)
+                    if src.exists():
+                        dst = Path(self.run.tmp, "hank-saved", str(st["step"]), rel)
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src, dst)
             try:
                 result = self.call(name, args)
             except Pause as p:
@@ -408,7 +435,45 @@ class Agent:
                     st.update(status="done", summary=f.summary, checks=f.checks)
                     msgs.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": "OK"})
                 result = "next step" if restart else "finished"
-            changed = name in EDITS or (other and work_state(self.wt) != before)
+            if other:
+                after = self.known = work_state(self.wt, self.known)
+            files = changed_files(before, after) if other else []
+            changed = bool(files)
+            back = []
+            if name == "bash" and before is not None:
+                base = st.get("base_commit")
+                # the files this step put back to an older version (committed, or as at the run's start)
+                for rel in files:
+                    if rel not in chg or rel not in after:
+                        continue
+                    digest = after[rel][2]
+                    committed = None
+                    if base:
+                        r = subprocess.run(["git", "show", f"{base}:{rel}"], cwd=self.wt, capture_output=True)
+                        if r.returncode == 0:
+                            committed = hashlib.sha256(r.stdout).hexdigest()
+                    if digest == chg[rel] or (committed is not None and digest == committed):
+                        back.append(rel)
+                saved = Path(self.run.tmp, "hank-saved", str(st["step"]))
+                keep = {saved / rel for rel in back}  # the other copies go, and the folders they leave empty
+                for p in [*sorted(saved.rglob("*"), reverse=True), saved]:  # deepest first
+                    with contextlib.suppress(OSError):  # a folder that still holds a kept copy stays
+                        if p not in keep:
+                            p.unlink() if p.is_file() else p.rmdir()
+            for rel in files:  # the run's first change keeps its digest; a file that did not exist gets None
+                chg.setdefault(rel, before[rel][2] if rel in before else None)
+            if (
+                name == "bash"
+                and self.max_explore is not None
+                and st["since_progress"] >= self.max_explore
+                and not changed
+            ):
+                result = BLOCKED.format(n=st["since_progress"])  # the command ran; its output is withheld
+            if name == "bash" and back:
+                cps = " && ".join(
+                    f"cp {shlex.quote(saved_copy_path(self.run, st['step'], rel))} {shlex.quote(rel)}" for rel in back
+                )
+                result += "\n" + PUT_BACK.format(files=", ".join(back), cps=cps)
             head = result.splitlines()[0][:160] if result else ""
             args_json = json.dumps(args, ensure_ascii=False)[:200]
             self.run.event(

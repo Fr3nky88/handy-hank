@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -35,6 +36,8 @@ def sandbox_works():
 
 PAGES = {}  # answers of the fake server by path, such as a context endpoint (empty: Hank assumes the size)
 POSTED = {}  # the last body POSTed to each path other than the chat completions, such as Ollama's /api/show
+STREAMS = []  # answers to streamed chat requests ("stream": true), in order: a list of chunks and pauses, or an int
+STREAMED = []  # the bodies of the streamed chat requests: they are not in `seen` and take nothing from `script`
 
 
 @pytest.fixture
@@ -43,10 +46,15 @@ def fake():
 
     A script entry can also be a failure: an int answers with that HTTP status, "close" drops the connection.
     A GET, or a POST to another path than the chat completions, is answered from PAGES (404 when not there).
+    A streamed chat request is answered from STREAMS: a list sends each dict as a server-sent event ("data: <json>")
+    and sleeps for each number, then "data: [DONE]"; an int answers with that HTTP status; with STREAMS empty, the
+    server does not stream and answers with a plain chat completion.
     """
     script, seen, before = [], [], {}
     PAGES.clear()
     POSTED.clear()
+    STREAMS.clear()
+    STREAMED.clear()
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -54,6 +62,8 @@ def fake():
             if not self.path.endswith("/chat/completions"):
                 POSTED[self.path] = body
                 return self.do_GET()
+            if body.get("stream"):
+                return self.stream(body)
             i = len(seen)
             seen.append(body)
             item = script.pop(0)
@@ -69,6 +79,26 @@ def fake():
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(body)
+
+        def stream(self, body):
+            STREAMED.append(body)
+            item = STREAMS.pop(0) if STREAMS else reply(content="ok", finish="stop")
+            if isinstance(item, int):
+                self.send_error(item)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json" if isinstance(item, dict) else "text/event-stream")
+            self.end_headers()
+            if isinstance(item, dict):  # a server that does not stream
+                self.wfile.write(json.dumps(item).encode())
+                return
+            for part in item:
+                if isinstance(part, dict):
+                    self.wfile.write(f"data: {json.dumps(part)}\n\n".encode())
+                    self.wfile.flush()
+                else:
+                    time.sleep(part)
+            self.wfile.write(b"data: [DONE]\n\n")
 
         def do_GET(self):
             if self.path not in PAGES:

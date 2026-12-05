@@ -226,8 +226,8 @@ written then run, package install hooks, base64-encoded commands). That is why t
 ## Small or large workers: model profiles
 
 Hank must work as well with a 3-bit model on a 16 GB GPU as with a 120B model on a server. Many guard-rails exist only
-because small models need them (read-only streak block, frequent reminders, short segments, early compaction); for large
-models they become friction. So the worker's capability is configuration, not code:
+because small models need them (the block after steps without a change, frequent reminders, short segments, early
+compaction); for large models they become friction. So the worker's capability is configuration, not code:
 
 ```yaml
 models:                       # one or more OpenAI-compatible endpoints; the spec picks one with `model: <name>`
@@ -242,7 +242,7 @@ max_parallel: 1               # concurrent runs; raise it for servers that batch
 |---|---|---|---|
 | steps per budget segment (`max_steps`) | 50 | 100 | 200 |
 | budget segments before a pause (`max_segments`) | 4 | 4 | 4 |
-| read-only streak before the block (only an edit, or a command that changed a file of the work, ends it) | 12 | 25 | off (warning only) |
+| steps without a change to the work's files before the block (only a step that changed the content of a file of the work ends the streak) | 12 | 25 | off (warning only) |
 | plan reminder every | 8 steps | 15 steps | 30 steps |
 | segment length before a summary checkpoint | 30 steps | 60 steps | context-based only |
 

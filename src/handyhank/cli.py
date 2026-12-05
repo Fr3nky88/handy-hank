@@ -49,6 +49,16 @@ def load_spec(path):
     checks = [*(spec.get("checks") or []), *(c for step in spec.get("steps") or [] for c in step.get("checks") or [])]
     if not all(isinstance(c, dict) and c.get("name") and (c.get("cmd") or c.get("judge")) for c in checks):
         sys.exit(f"hank: {path}: each check needs a name and a cmd or a judge, as in {{name: tests, cmd: pytest -q}}")
+    fmt = spec.get("format")
+    if fmt is not None and not (
+        isinstance(fmt, dict)
+        and all(isinstance(k, str) and k.startswith(".") for k in fmt)
+        and all(v is None or v == "" or (isinstance(v, str) and "{file}" in v) for v in fmt.values())
+    ):
+        sys.exit(
+            f"hank: {path}: format maps a file suffix such as .py to a command with {{file}} in it, "
+            "such as ruff format {file}"
+        )
     if missing := [n for n in spec.get("secrets") or [] if not os.environ.get(n)]:
         sys.exit(f"hank: {path}: secrets not set in the environment: {', '.join(missing)}")
     return spec

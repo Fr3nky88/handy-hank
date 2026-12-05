@@ -132,15 +132,59 @@ def _reasoning(message):
     return check("reasoning", "unknown", "none in the reply: the model did not reason, or the server dropped it")
 
 
-def _speed(data, seconds):
-    if data is None:
+def _carries_token(chunk):
+    """A chunk carries a token when its choices[0].delta has a non-empty content, reasoning_content or reasoning, or
+    tool_calls; anything else carries none."""
+    try:
+        delta = chunk["choices"][0]["delta"]
+        return any(str(delta.get(k) or "").strip() for k in ("content", "reasoning_content", "reasoning")) or bool(
+            delta.get("tool_calls")
+        )
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return False
+
+
+def _speed(m, body):
+    """One streamed POST of the probe's body (stream on, usage asked for); returns the speed check.
+
+    The clock starts just before the request; the first token is when the first chunk carrying one arrives,
+    and the end is when the stream ends."""
+    if body is None:  # no reply from the model: no request is sent
         return check("speed", "unknown", "no reply from the model")
-    usage = data.get("usage") or {}
-    completion = usage.get("completion_tokens")
-    if not isinstance(completion, (int, float)):
-        return check("speed", "unknown", "the server does not report usage")
-    value = round(completion / max(seconds, 0.001), 1)
-    detail = f"{value} tokens/s ({completion} tokens in {seconds:.1f}s, prompt processing included)"
+    start = time.time()
+    first = end = None
+    tokens = 0
+    last_usage = None
+    try:
+        req = urllib.request.Request(
+            m["url"],
+            json.dumps({**body, "stream": True, "stream_options": {"include_usage": True}}).encode(),
+            models.headers(m),
+        )
+        with urllib.request.urlopen(req, timeout=m["timeout"]) as r:
+            for raw in r:
+                line = raw.decode(errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    chunk = json.loads(line[5:].strip())
+                except ValueError:  # "data: [DONE]" and lines that are not JSON carry none
+                    continue
+                if isinstance(chunk, dict) and chunk.get("usage") is not None:
+                    last_usage = chunk["usage"]
+                if _carries_token(chunk):
+                    tokens += 1
+                    if first is None:
+                        first = time.time() - start
+        end = time.time() - start
+    except Exception:  # an HTTP error, no answer, a dropped connection
+        return check("speed", "unknown", "the server does not stream")
+    if first is None:  # no chunk that carried a token (a plain JSON answer does not stream)
+        return check("speed", "unknown", "the server does not stream")
+    completion = last_usage.get("completion_tokens") if isinstance(last_usage, dict) else None
+    n = int(completion) if isinstance(completion, (int, float)) and not isinstance(completion, bool) else tokens
+    value = {"tokens_per_s": round(n / max(end - first, 0.001), 1), "first_token_s": round(first, 2)}
+    detail = f"{value['tokens_per_s']} tokens/s, first token in {value['first_token_s']}s ({n} tokens streamed)"
     return check("speed", "ok", detail, None, value)
 
 
@@ -411,7 +455,7 @@ def model_checks(m):
     if data is None:
         yield tag(check("tool_calls", "unknown", "no reply from the model"))
         yield tag(check("reasoning", "unknown", "no reply from the model"))
-        yield tag(_speed(None, seconds))
+        yield tag(_speed(m, None))
         yield tag(_effort(m, body, None, None))
         yield tag(check("send_reasoning", "unknown", "no reply from the model"))
         yield tag(check("vision", "unknown", "no reply from the model"))
@@ -421,7 +465,7 @@ def model_checks(m):
         yield tag(_tool_calls(message))
         reasoning = _reasoning(message)
         yield tag(reasoning)
-        yield tag(_speed(data, seconds))
+        yield tag(_speed(m, body))
         yield tag(_effort(m, body, data, reasoning["value"]))
         yield tag(_send_reasoning(m, body, reasoning["value"]))
         yield tag(_vision(m))

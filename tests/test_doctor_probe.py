@@ -6,9 +6,8 @@ cannot learn. The fake server answers the chat requests in order from `script`."
 
 import base64
 import json
-import time
 
-from conftest import PAGES, POSTED, hank, reply
+from conftest import PAGES, POSTED, STREAMED, STREAMS, hank, reply
 from test_doctor import DEAD, doctor, ping
 
 KNOBS = [  # the request fields that may make a model think less, in the order the doctor tries them
@@ -58,19 +57,63 @@ def lines(r):
     return [json.loads(line) for line in r.stdout.splitlines() if line.strip()]
 
 
-def test_speed_from_the_probe(tmp_path, fake):
-    script, _, before, url = fake
-    before[0] = lambda: time.sleep(0.5)  # 10 completion tokens in half a second or more
+def chunk(**delta):
+    return {"choices": [{"index": 0, "delta": delta}]}
+
+
+def streamed(tokens, usage=None, first=0.3, gap=0.02):
+    """A streamed answer: a chunk without a token at once, the first token (reasoning) after `first` seconds, then
+    one token every `gap` seconds; with `usage`, a last chunk reports that many completion tokens."""
+    parts = [chunk(role="assistant"), first, chunk(reasoning_content="The")]
+    for _ in range(tokens - 1):
+        parts += [gap, chunk(content="x")]
+    if usage:
+        parts.append({"choices": [], "usage": {"prompt_tokens": 50, "completion_tokens": usage}})
+    return parts
+
+
+def test_speed_streamed_after_the_first_token(tmp_path, fake):
+    script, seen, _, url = fake
     script.append(ping())
+    STREAMS.append(streamed(20, usage=400))
     speed = doctor(tmp_path, url, "speed")[1]["speed"]
-    assert speed["status"] == "ok" and 0 < speed["value"] <= 20 and "tokens/s" in speed["detail"], speed
-    answer = ping()
-    del answer["usage"]
-    script.append(answer)
+    value = speed["value"]
+    assert speed["status"] == "ok" and isinstance(value, dict), speed
+    assert set(value) == {"tokens_per_s", "first_token_s"}, speed
+    assert 0.3 <= value["first_token_s"] < 5, speed  # the first token came 0.3 s after the request
+    assert 200 < value["tokens_per_s"] <= 1060, speed  # 400 tokens (from usage) in 0.38 s or more after the first
+    detail = f"{value['tokens_per_s']} tokens/s, first token in {value['first_token_s']}s (400 tokens streamed)"
+    assert speed["detail"] == detail, speed
+    (body,) = STREAMED  # one streamed request: the probe's, with stream on and usage asked for
+    assert body["stream"] is True and body["stream_options"] == {"include_usage": True}, body
+    assert body["messages"] == seen[0]["messages"] and body["tools"] == seen[0]["tools"], body
+
+
+def test_speed_counts_the_chunks_without_usage(tmp_path, fake):
+    script, _, _, url = fake
+    script.append(ping())
+    STREAMS.append(streamed(20))
     speed = doctor(tmp_path, url, "speed")[1]["speed"]
-    assert speed["status"] == "unknown" and speed["value"] is None and "usage" in speed["detail"], speed
-    speed = doctor(tmp_path, DEAD, "speed")[1]["speed"]
+    value = speed["value"]
+    assert speed["status"] == "ok" and 5 < value["tokens_per_s"] <= 53, speed  # 20 chunks in 0.38 s or more
+    detail = f"{value['tokens_per_s']} tokens/s, first token in {value['first_token_s']}s (20 tokens streamed)"
+    assert speed["detail"] == detail, speed
+
+
+def test_speed_unknown_when_the_server_does_not_stream(tmp_path, fake):
+    script, _, _, url = fake
+    for answer in [None, 500, [chunk(role="assistant")]]:  # a plain answer, an error, a stream without a token
+        script.append(ping())
+        if answer is not None:
+            STREAMS.append(answer)
+        speed = doctor(tmp_path, url, "speed")[1]["speed"]
+        assert speed["status"] == "unknown" and speed["value"] is None, speed
+        assert speed["detail"] == "the server does not stream", speed
+    assert len(STREAMED) == 3, STREAMED
+    script.append(500)  # the probe failed: no streamed request
+    speed = doctor(tmp_path, url, "speed")[1]["speed"]
     assert speed["status"] == "unknown" and speed["detail"] == "no reply from the model", speed
+    assert len(STREAMED) == 3, "a streamed request was sent after the probe failed"
 
 
 def test_effort_the_first_field_that_halves_the_reasoning(tmp_path, fake):
