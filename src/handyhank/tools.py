@@ -108,7 +108,10 @@ def offered(tools, spec):
 
 FORMAT_CHANGED = "HARNESS: the formatter ({cmd}) changed {path}: re-read it before the next edit_file."
 FORMAT_SAME = "HARNESS: the formatter ({cmd}) left {path} as it was."
-FORMAT_FAILED = "HARNESS: the formatter ({cmd}) failed (rc={rc}): {output}"
+FORMAT_FAILED = (
+    "HARNESS: the formatter ({cmd}) failed (rc={rc}): {output}\nYour edit of {path} is kept as you wrote it; go on "
+    "with the task, without looking for the formatter."
+)
 
 
 def _venv_or_path(wt, name):
@@ -213,12 +216,22 @@ def format_command(spec, wt, rel):
             v = mapping[ext]
             return None if v is None or v == "" else v
     for suffixes, builder in FORMATTERS:
-        if ext not in suffixes:
-            continue
-        cmd = builder(wt)
-        if cmd:
+        if ext in suffixes and (cmd := builder(wt)) and _shown(spec, wt, cmd.split()[0]):
             return cmd
     return None
+
+
+def _shown(spec, wt, binary):
+    """Whether the sandbox shows a formatter's binary: one found on the host (a link in .venv/bin, say) may point into
+    the home the sandbox hides, and would fail there at every edit."""
+    path = os.path.join(wt, binary) if "/" in binary else shutil.which(binary)
+    if not path or not CFG.get("sandbox", True):
+        return bool(path)
+    real, home = os.path.realpath(path), os.path.realpath(sb.HOME)
+    dirs = [*spec.get("readable_dirs", []), *spec.get("writable_dirs", [])]
+    extra = [os.path.abspath(os.path.expanduser(d)) for d in dirs]
+    shown = [os.path.realpath(d) for d in [wt, *sb.readable_home(extra)]]
+    return not real.startswith(home + os.sep) or any(real.startswith(d + os.sep) for d in shown)
 
 
 class Toolbox:
@@ -461,7 +474,7 @@ class Toolbox:
         except Exception:
             return ""
         if isinstance(rc, str) or rc != 0:
-            return FORMAT_FAILED.format(cmd=command, rc=rc, output=out[-300:].strip())
+            return FORMAT_FAILED.format(cmd=command, rc=rc, output=out[-300:].strip(), path=rel)
         after = Path(p).read_bytes() if os.path.exists(p) else b""
         line = FORMAT_CHANGED if before != after else FORMAT_SAME
         return line.format(cmd=command, path=rel)

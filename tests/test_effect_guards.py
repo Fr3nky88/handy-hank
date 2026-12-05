@@ -27,7 +27,10 @@ PUT_BACK = (
 )
 CHANGED = "HARNESS: the formatter ({cmd}) changed {path}: re-read it before the next edit_file."
 SAME = "HARNESS: the formatter ({cmd}) left {path} as it was."
-FAILED = "HARNESS: the formatter ({cmd}) failed (rc={rc}): {output}"
+FAILED = (
+    "HARNESS: the formatter ({cmd}) failed (rc={rc}): {output}\nYour edit of {path} is kept as you wrote it; go on "
+    "with the task, without looking for the formatter."
+)
 BAD_FORMAT = "format maps a file suffix such as .py to a command with {file} in it, such as ruff format {file}"
 FINISH = reply([call("finish", summary="done")])
 
@@ -204,7 +207,7 @@ def test_format_that_changes_nothing_or_fails_is_noted(tmp_path, fake, spec):
     out = results(seen)
     assert SAME.format(cmd=f"sh {keep} a.txt", path="a.txt") in out[1], out[1]
     assert out[2].startswith("OK: wrote b.cfg"), out[2]
-    assert FAILED.format(cmd=f"sh {fail} b.cfg", rc=3, output="boom") in out[2], out[2]
+    assert FAILED.format(cmd=f"sh {fail} b.cfg", rc=3, output="boom", path="b.cfg") in out[2], out[2]
     assert (tmp_path / "repo" / "b.cfg").read_text() == "x\n"
 
 
@@ -274,3 +277,39 @@ def test_format_a_wrong_mapping_in_the_spec(tmp_path, fake, spec, value):
     r = hank(tmp_path, url, "run", spec)
     assert r.returncode != 0 and f"hank: {spec}: {BAD_FORMAT}" in r.stderr, r.stdout + r.stderr
     assert not seen, "the model was asked before the spec was checked"
+
+
+def test_format_go_and_rust_by_default(tmp_path, monkeypatch):
+    from handyhank import tools
+
+    for name in ("gofmt", "rustfmt"):
+        tool(tmp_path / "bin" / name, tmp_path / "fmt.log")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setitem(tools.CFG, "sandbox", False)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    assert tools.format_command({}, str(repo), "main.go") is None, "no go.mod: not a Go project"
+    (repo / "go.mod").write_text("module x\n")
+    (repo / "Cargo.toml").write_text("[package]\n")
+    assert tools.format_command({}, str(repo), "main.go") == "gofmt -w {file}"
+    assert tools.format_command({}, str(repo), "src/lib.rs") == "rustfmt --edition 2021 {file}"
+
+
+def test_format_never_a_binary_the_sandbox_hides(tmp_path, monkeypatch):
+    """A .venv/bin/ruff that links into the hidden home is found on the host but fails in the sandbox at every edit."""
+    from handyhank import sandbox, tools
+
+    home = tmp_path / "home"
+    hidden = tool(home / "elsewhere" / "ruff", tmp_path / "fmt.log")
+    repo = home / "repo"
+    (repo / ".venv" / "bin").mkdir(parents=True)
+    (repo / "pyproject.toml").write_text("[tool.ruff]\n")
+    (repo / ".venv" / "bin" / "ruff").symlink_to(hidden)
+    monkeypatch.setattr(sandbox, "HOME", str(home))
+    monkeypatch.setitem(tools.CFG, "sandbox", True)
+    monkeypatch.setenv("PATH", "/nonexistent")
+    assert tools.format_command({}, str(repo), "a.py") is None
+    (repo / ".venv" / "bin" / "ruff").unlink()
+    shutil.copy(hidden, repo / ".venv" / "bin" / "ruff")  # a real file in the project: the sandbox shows it
+    assert tools.format_command({}, str(repo), "a.py") == ".venv/bin/ruff format {file}"
+    assert tools.format_command({"readable_dirs": [str(home / "elsewhere")]}, str(repo), "a.py")

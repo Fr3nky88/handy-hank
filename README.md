@@ -201,7 +201,7 @@ format:
   .md: ""                           # none
 ```
 
-The defaults run only when the project configures the tool and its binary is there: ruff for a [tool.ruff] or [tool.ruff.*] table in pyproject.toml, a ruff.toml or .ruff.toml; black for [tool.black] in pyproject.toml; prettier for a .prettierrc*, prettier.config.js/.mjs/.cjs or prettier in package.json, with node_modules/.bin/prettier; gofmt for go.mod; rustfmt for Cargo.toml; never a formatter the project does not use, since it would rewrite the whole file. A formatter that fails or is missing is noted in the tool's result and never blocks the edit. A formatter does not split long strings, so keep long texts in constants — measured: in task 21 about 40 steps went to cutting long lines for ruff's E501 one edit at a time.
+The defaults run only when the project configures the tool and its binary is there, in a place the sandbox shows: ruff for a [tool.ruff] or [tool.ruff.*] table in pyproject.toml, a ruff.toml or .ruff.toml; black for [tool.black] in pyproject.toml; prettier for a .prettierrc*, prettier.config.js/.mjs/.cjs or prettier in package.json, with node_modules/.bin/prettier; gofmt for go.mod; rustfmt for Cargo.toml; never a formatter the project does not use, since it would rewrite the whole file. A formatter that fails or is missing is noted in the tool's result and never blocks the edit. A formatter does not split long strings, so keep long texts in constants — measured: in task 21 about 40 steps went to cutting long lines for ruff's E501 one edit at a time.
 
 ## The task spec
 
