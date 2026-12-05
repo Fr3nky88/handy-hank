@@ -29,13 +29,17 @@ EXPLORE = {"read_file", "grep", "web_fetch", "web_search", "view_image"}  # read
 NEUTRAL = {"bash_output", "update_plan"}  # neither exploring nor progress
 BLOCKED = (
     "HARNESS: BLOCKED: {n} steps without a change to the work's files: the result of this call is withheld. "
-    "Make the change the task needs with edit_file or write_file, or ask the foreman with ask_foreman."
+    "Make the change the task needs with edit_file or write_file; if the work is done, call finish (it runs the "
+    "checks); or ask the foreman with ask_foreman."
 )
 WARNING = (
     "WARNING: {n} steps without a change to the work's files; reading is blocked at {max}. "
-    "Make the change the task needs."
+    "Make the change the task needs, or call finish if the work is done."
 )
-WARNING_NONE = "WARNING: {n} steps without a change to the work's files. Make the change the task needs."
+WARNING_NONE = (
+    "WARNING: {n} steps without a change to the work's files. Make the change the task needs, or call finish if "
+    "the work is done."
+)
 PUT_BACK = (
     "HARNESS: this command put back to an older version (committed, or as at the run's start) files you had "
     "changed: {files}. Hank saved them from before the command; to get your changes back, run: {cps}. Never put "

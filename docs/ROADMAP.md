@@ -29,7 +29,8 @@ in [EVIDENCE](EVIDENCE.md). This is what comes next, roughly in order.
 5. **Code quality of small models.** Lesson lines, linter rules in the checks and a self-review of the diff. Each is
    measured on tasks it was not written for. Done in issue #12: the project's own formatter runs after each edit; the
    guards look at the effect of a step, not the shape of its command; a command that puts changed files back to an older
-   version is named, with a saved copy to restore. Left of #12: the measurement on `bench/` before and after.
+   version is named, with a saved copy to restore. On `bench/` before and after: 20/20 runs passed in each, the cost
+   within the spread between runs (docs/EVIDENCE.md).
 6. **Speed.**
    - Streaming with an idle timeout.
    - Old tool outputs collapsed to one line, measured against the prompt cache.

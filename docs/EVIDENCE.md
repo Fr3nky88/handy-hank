@@ -763,6 +763,44 @@ Limits: one model (the dropped parallel-call line should be tried again with a m
 two runs per task; small tasks; in these bench runs the spec's check names check.sh, so Hank could read the hidden
 cases (in task 16a it read them on refactor, 3d-print and web-page); the A/B hides them.
 
+## Guards by effect and the formatter on the bench (task 22, 2026-12-05)
+
+Task 22 changed what the model sees: the reading block counts every step that changed no file of the work (before, a
+bash command that was not a read by its name reset the count), a command that puts the run's files back to an older
+version is named, the project's formatter runs after each edit, and the software lesson's git line states its purpose.
+Measured on the bench, Hank alone, inkling-2-mini at 64k: the 10 tasks of the 2026-12-04 comparison, two runs per
+version in the order before, after, after, before. Before is the runner at `ad1ee81`, after a second install at
+`8044289` (task 22 with the foreman's two formatter fixes).
+
+| version | passed | steps | requests | minutes | prompt tokens | tokens generated |
+|---|---|---|---|---|---|---|
+| before (`ad1ee81`) | 20/20 | 263 | 258 | 61.0 | 2.60M | 107,401 |
+| after (`8044289`) | 20/20 | 275 (+5%) | 264 (+2%) | 64.2 (+5%) | 2.73M (+5%) | 111,887 (+4%) |
+
+The difference is inside the spread between two runs of one version: web-page took 35 and 12 steps after (11.8 and 2.3
+minutes), 32 and 21 before. Most of the extra steps came in video (19 to 32) and research-offline (21 to 29), before
+any new note: until a guard note the model's input differs only by the lesson's git line. What the new code did:
+
+- **The formatter** ran in lint only, the one task whose project configures ruff: `ruff format` changed the files it had
+  just written twice in each run. Lint took 12 and 9 steps before, 10 and 12 after.
+- **The guard by effect** warned in 3 of the 20 runs and blocked in 1 (before: none). video and research-offline got a
+  warning after 10 steps of reads and frame checks, then wrote or finished. On web-page the page was written at step
+  5; then steps 7-18 looked for a browser to test it with (`which`, `find`, `npm`, `python3 -c "import playwright"`, a
+  `touch` in /tmp), which the old rule counted as progress. Blocked three times, the model made an edit the task did not
+  ask for (an `aria-live` attribute) to get past the block, then tested the page. After the bench, the block and the
+  warning say: if the work is done, call finish (it runs the checks). That sentence is not measured on the bench.
+- **The put-back note** never fired: no run put its files back.
+
+Quality, from the work dirs: the same 42 files changed in each version and the same new files per task (the outputs,
+a helper script in data, `parsing.py` in refactor); 969 lines added and 322 removed before, 845 and 319 after; under a
+fixed ruff rule set (`--isolated`, E, F, W, B, SIM, UP, I at 120 columns) 13 findings before and 18 after, of the same
+kinds in both (E402, I001, B905, an unused import in data's helper scripts, which no formatter touches; one SIM105 in
+api-change); no unformatted file in either. GPU at its 260 W cap: at most 265 W and 78 °C junction, no crash.
+
+Limits: two runs per version; tasks of 5-35 steps, where the block is rare. The case the guard was made for is a long
+run: task 21 put `touch /tmp/scratch &&` before every read for about 140 steps, and task 22's own run dodged the old
+guard with `echo` and a `sed` into /tmp. The next long task will show whether the guard by effect ends that.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`
