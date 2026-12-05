@@ -81,7 +81,9 @@ def test_speed_streamed_after_the_first_token(tmp_path, fake):
     assert speed["status"] == "ok" and isinstance(value, dict), speed
     assert set(value) == {"tokens_per_s", "first_token_s"}, speed
     assert 0.3 <= value["first_token_s"] < 5, speed  # the first token came 0.3 s after the request
-    assert 200 < value["tokens_per_s"] <= 1060, speed  # 400 tokens (from usage) in 0.38 s or more after the first
+    # 400 tokens (from usage) in 0.38 s or more after the first; 20 chunks counted would give at most 53. No lower
+    # bound from the clock: a busy CI machine sleeps longer (macOS took 2 s for the 0.38 s of gaps)
+    assert 53 < value["tokens_per_s"] <= 1060, speed
     detail = f"{value['tokens_per_s']} tokens/s, first token in {value['first_token_s']}s (400 tokens streamed)"
     assert speed["detail"] == detail, speed
     (body,) = STREAMED  # one streamed request: the probe's, with stream on and usage asked for
@@ -95,7 +97,7 @@ def test_speed_counts_the_chunks_without_usage(tmp_path, fake):
     STREAMS.append(streamed(20))
     speed = doctor(tmp_path, url, "speed")[1]["speed"]
     value = speed["value"]
-    assert speed["status"] == "ok" and 5 < value["tokens_per_s"] <= 53, speed  # 20 chunks in 0.38 s or more
+    assert speed["status"] == "ok" and 0 < value["tokens_per_s"] <= 53, speed  # 20 chunks in 0.38 s or more
     detail = f"{value['tokens_per_s']} tokens/s, first token in {value['first_token_s']}s (20 tokens streamed)"
     assert speed["detail"] == detail, speed
 
