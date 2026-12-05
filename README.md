@@ -118,7 +118,7 @@ What the foreman reads at the end, from a real run of the small model on one RX 
    profile: small
    ```
 
-   Then run `hank doctor`: it sends the model one small request and checks the machine, and says how to fix what is
+   Then run `hank doctor`: it sends the model a few small requests and checks the machine, and says how to fix what is
    missing.
 
 4. Write a spec outside the work folder — for example `spec.yml` in your home directory or /tmp, with an absolute path to the project:
@@ -157,7 +157,7 @@ The config file is `~/.config/handyhank/config.yml` (or `$HANDYHANK_CONFIG`); th
 | `models` | Several OpenAI-compatible endpoints; each entry can set `url`, `model`, `profile`, `context_tokens` and `api_key_env`. The spec's `model:` picks one (default: the first in file) | see below |
 | `default_model` | Which configured model is used when the spec does not pick one (default: the first entry of `models`, else the top-level settings) | `default_model: local` |
 | `profile` | `small` (default) / `medium` / `large` — sets max steps per segment, explore budget, plan cadence and stall thresholds | `profile: small` |
-| `context_tokens` | Tokens the model is loaded with; read from LM Studio or llama.cpp when possible, else 32k assumed with a warning: set it for servers that do not report it, such as Ollama or vLLM (default: none) | `context_tokens: 32768` |
+| `context_tokens` | Tokens the model is loaded with; read from LM Studio, llama.cpp, Ollama or vLLM when possible, else 32k assumed with a warning — set it for servers that report nothing (default: none) | `context_tokens: 32768` |
 | `api_key_env` | Name of an environment variable holding the API key — sent as a Bearer token, never stored in the config file (default: none) | `api_key_env: OPENAI_API_KEY` |
 | `extra_body` | Extra JSON fields merged into every request body (default: `{}`) | `extra_body: {top_p: 0.9}` |
 | `send_reasoning` | Whether reasoning content is sent back to the model (default: `false`) | `send_reasoning: false` |
@@ -250,7 +250,7 @@ checks: [{name: all-tests, cmd: python3 -m unittest -q}]   # run when the last s
 | `hank lesson <topic> <text...>` | Add a lesson for a topic (e.g. `video`, `3d`) to the system prompt |
 | `hank stats [--json] [--card] [--sessions PATH...] [ids...]` | Numbers per run, with the foreman's review: minutes from the run's end to its verdict, and the foreman's tokens in that time, from its Claude Code session logs (by default this folder's project); `--card` prints one row per model |
 | `hank cost [--since SINCE] [--until UNTIL] [--json] [paths...]` | Token usage in the foreman's session logs (each API call once); defaults to the newest Claude Code session of the current folder |
-| `hank doctor [--model NAME] [--json]` | Check the setup: probe the model live (does it answer, call tools, where its reasoning comes back, its context size), then the machine (the sandbox, ffmpeg, OpenSCAD, Node, playwright-core, Pillow, the web search backend); a fix for each problem, never a config change; exit code 1 when a check fails |
+| `hank doctor [--model NAME \| --all] [--json]` | Check the setup: probe the model live — does it answer, call tools, where its reasoning comes back, tokens per second, the request field that makes the model think less, whether the chat template renders the reasoning sent back (send_reasoning), whether the server accepts images (vision) and the quantization the server reports — then the machine (the sandbox, ffmpeg, OpenSCAD, Node, playwright-core, Pillow, the web search backend); `--all` checks every configured model first; a fix for each problem, never a config change; exit code 1 when a check fails. See [Model server setup](https://github.com/Fr3nky88/handy-hank/blob/main/docs/MODEL-SERVER.md) |
 | `hank mcp` | An MCP server on stdio over these commands, for agents that call tools (see "Using Hank from your coding agent") |
 
 ## Using Hank from your coding agent

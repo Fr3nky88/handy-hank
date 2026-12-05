@@ -33,7 +33,8 @@ def sandbox_works():
     return subprocess.run(["bwrap", "--ro-bind", "/", "/", "true"], capture_output=True).returncode == 0
 
 
-PAGES = {}  # GET answers of the fake server by path, such as a context endpoint (empty: Hank assumes the size)
+PAGES = {}  # answers of the fake server by path, such as a context endpoint (empty: Hank assumes the size)
+POSTED = {}  # the last body POSTed to each path other than the chat completions, such as Ollama's /api/show
 
 
 @pytest.fixture
@@ -41,14 +42,20 @@ def fake():
     """Chat completions server: replies are popped from `script`; `before[i]()` runs before answering request i.
 
     A script entry can also be a failure: an int answers with that HTTP status, "close" drops the connection.
+    A GET, or a POST to another path than the chat completions, is answered from PAGES (404 when not there).
     """
     script, seen, before = [], [], {}
     PAGES.clear()
+    POSTED.clear()
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if not self.path.endswith("/chat/completions"):
+                POSTED[self.path] = body
+                return self.do_GET()
             i = len(seen)
-            seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            seen.append(body)
             item = script.pop(0)
             if i in before:
                 before[i]()

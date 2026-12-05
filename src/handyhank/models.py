@@ -1,5 +1,6 @@
 """Model profiles: several OpenAI-compatible endpoints, a default, per-task choice, guard-rails, context size."""
 
+import contextlib
 import functools
 import ipaddress
 import json
@@ -65,24 +66,80 @@ def limits(m, spec):
 ASSUMED = set()  # (url, model) pairs whose context size had to be assumed
 
 
+def served(url, model):
+    """What the server reports about the loaded model (LM Studio, llama.cpp, Ollama, vLLM): one table row per
+    server, tried in order; returns {"context": int or None, "quantization": str or None}. Not cached."""
+    base = url.split("/v1/")[0]
+
+    def lm_studio():
+        with urllib.request.urlopen(f"{base}/api/v0/models/{model}", timeout=5) as r:
+            data = json.load(r)
+        context = int(data["loaded_context_length"]) if data.get("loaded_context_length") is not None else None
+        quant = str(data["quantization"]) if data.get("quantization") else None
+        return context, quant
+
+    def llama_cpp():
+        with urllib.request.urlopen(f"{base}/props", timeout=5) as r:
+            data = json.load(r)
+        return int(data["default_generation_settings"]["n_ctx"]), None
+
+    def ollama():
+        req = urllib.request.Request(
+            f"{base}/api/show", json.dumps({"model": model}).encode(), {"Content-Type": "application/json"}
+        )
+        with urllib.request.urlopen(req, timeout=5) as r:
+            data = json.load(r)
+        context = None
+        for line in str(data.get("parameters") or "").splitlines():
+            parts = line.split()
+            if parts and parts[0] == "num_ctx":
+                with contextlib.suppress(IndexError, ValueError):
+                    context = int(parts[1])
+                break
+        if context is None:
+            for key, value in (data.get("model_info") or {}).items():
+                if str(key).endswith(".context_length") and isinstance(value, (int, float)):
+                    context = int(value)
+                    break
+        details = data.get("details") or {}
+        quant = str(details["quantization_level"]) if details.get("quantization_level") else None
+        return context, quant
+
+    def vllm():
+        with urllib.request.urlopen(f"{base}/v1/models", timeout=5) as r:
+            data = json.load(r)
+        for entry in (data or {}).get("data") or []:
+            if (
+                isinstance(entry, dict)
+                and entry.get("id") == model
+                and isinstance(entry.get("max_model_len"), (int, float))
+            ):
+                return int(entry["max_model_len"]), None
+        raise ValueError("no such model")
+
+    quantization = None
+    for row in (lm_studio, llama_cpp, ollama, vllm):
+        try:
+            context, quant = row()
+        except Exception:
+            continue
+        if quant and not quantization:
+            quantization = quant
+        if context is not None:
+            return {"context": int(context), "quantization": quantization}
+    return {"context": None, "quantization": quantization}
+
+
 @functools.cache
 def context_window(url, model, configured=None):
-    """Tokens the model is loaded with: configured, else LM Studio, else llama.cpp /props, else 32k."""
+    """Tokens the model is loaded with: configured, else what the server reports, else 32k (assumed)."""
     if configured:
         return int(configured)
-    base = url.split("/v1/")[0]
-    try:
-        with urllib.request.urlopen(f"{base}/api/v0/models/{model}", timeout=5) as r:
-            return int(json.load(r)["loaded_context_length"])
-    except Exception:
-        pass
-    try:
-        with urllib.request.urlopen(f"{base}/props", timeout=5) as r:
-            return int(json.load(r)["default_generation_settings"]["n_ctx"])
-    except Exception:
-        pass
-    ASSUMED.add((url, model))
-    return 32_768
+    reported = served(url, model)["context"]
+    if reported is None:
+        ASSUMED.add((url, model))
+        return 32_768
+    return int(reported)
 
 
 def reply_room(m):

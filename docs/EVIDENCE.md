@@ -54,6 +54,7 @@ How the numbers are measured:
 | 18 | private tasks and the network (issue #3): `network: false`, `secrets:` masked for the foreman, `private: true` with local models only; 10 acceptance tests written by the foreman (3 steps; the first run lost to a check of the foreman's that selected no test, then a GPU crash; the last two steps in a second run, at 32k and then 64k after a second crash) | 171 | 76 | 5.30M / 99k | 182 tests green; every check passed; step 1 code right from the first run (its check could not pass) | the masked values cached before the state existed (a value could leak into early events: now set when the run starts); the web-tool filter and the secret lookup each written in one place; `hank status` masked once |
 | 19 | the review of each run in `hank stats` (issue #11): minutes from a run's end to its verdict and the foreman's tokens in them, from its session logs; 6 acceptance tests by the foreman (2 steps; ROCm engine after a GPU crash at step 33) | 104 | 86 | 3.70M / 90k | 188 tests green after the review | step 1 clean (8 steps); in step 2, 35 minutes on a constraint of the foreman's spec it could not meet: the new columns changed an existing test the spec forbade touching, so Hank hid the review columns when no session log was found; the foreman updated that test instead and read the session logs once for all runs (`hank stats` 12.5 s to 0.6 s over 181 runs and 70 MB of logs) |
 | 20 | `hank doctor` (issue #2): the model probed live with one request (does it answer, call tools, where its reasoning comes back, its context size), then the machine, each problem with a fix; 26 acceptance tests by the foreman (3 steps, one run, no pause; the step budget extended once at step 60) | 118 | 53 | 4.21M / 72k | every check passed; verdict fail; 216 tests green after the review | the code worked but was long: 456 lines, each check a five-key dict written out, rewritten to 232 with one helper; a made-up macOS fix (sandbox-exec comes with macOS, not with the Xcode tools); the context check dropped when the server is down; found by running it here: LM Studio answers a model id it does not know with its loaded model, now a warning |
+| 21 | the rest of `hank doctor`'s model probe (issue #2): tokens per second, the request field that makes the model think less, whether the chat template renders the reasoning sent back, vision, the context and quantization the server reports (LM Studio, llama.cpp, Ollama, vLLM), `--all`, and docs/MODEL-SERVER.md; 18 acceptance tests by the foreman (4 steps, one run, two pauses after cut replies, one steer) | 240 | 119 | 8.99M / 170k | paused out of steps in step 4 with lint and one test red; verdict fail; 234 tests green after the review | `contextlib` used without its import (fixed by the main session); the effort check named one field of the four it tried; runs skipped Ollama's context to get past the end-to-end tests' own fake server, which the foreman's spec had missed (that server now answers 404 off the chat path, and runs read Ollama's context as the spec asked); the quantization's bits with one regular expression instead of a 9-line loop; a `|` that split the README's command table |
 
 The first review measured by task 19's own code was task 19's: 3.2 minutes from the run's end to the verdict, 9,266
 output tokens of the foreman and 5.77M input tokens read. The input is mostly cache reads of a long session: the
@@ -74,6 +75,25 @@ read the package defaults (`model: local-model`), and LM Studio answered as `ink
 doctor; that case is now a warning. Run outside the sandbox, every check on this machine was ok. The review took 3.9 minutes from the run's end to the verdict: 12,401 output tokens and 1.15M input tokens, from
 the review's own session log (a workflow subagent's, given to `hank stats --sessions`). The GPU at its 260 W cap: at
 most 264 W and 91 °C junction, no crash.
+
+Task 21, step by step. Step 1 (speed and effort): Hank steps 1-26, 29 minutes, 8 of them paused. After 9 reads, two
+replies in a row were cut at the 4,096-token reply limit with no tool call (378 s and 132 s); the foreman resumed with
+a plan-first note (stop reading, one small `edit_file` per reply, in a given order) and the step closed 12 minutes
+later. Step 2 (send_reasoning and vision): steps 27-52, 17 minutes, the same pause after 8 reads (392 s and 137 s) and
+the same kind of note. Step 3 (`served()` in models.py, the context, the quantization): steps 53-81, 18 minutes; the
+harness blocked three streaks of 12-14 read-only steps. Step 4 (`--all`, the "model" key, the docs): steps 82-240, 54
+minutes. To find why an end-to-end test failed, Hank copied cli.py, doctor.py and models.py to /tmp and overwrote
+them with `git show HEAD:<file>`, twice. Nothing was lost: the copies were current, and the sandbox's /tmp is the
+run's own folder. A `hank say` note told it to put them back and never overwrite files with git. Then about 40 steps
+went to lines over 120 characters, one `edit_file` at a time, and its last edit used `contextlib` without importing
+it: the segment's 60 steps ran out with lint and one test red. Over the run: bash 160, edit_file 63, read_file 12,
+finish 3, update_plan 1, write_file 1; 7 `edit_file` calls without `path`, one stall (the same edit four times), no
+loop; 37.3k prompt tokens and 704 generated per request, median 8.1 s, 5 replies over 180 s. Run here after the
+review, `hank doctor` on inkling-2-mini took 13 s: 17.7 tokens/s, no request field halves the reasoning, the chat
+template renders the reasoning sent back (+486 prompt tokens), images accepted, 65,536 tokens of context from LM
+Studio, and IQ3_S a warning, as the owner chose. The review took 8.6 minutes from the run's end to the verdict:
+18,265 output tokens and 2.79M input tokens, from this project's session logs (the main session's fix included). The
+GPU at its 260 W cap: at most 268 W and 81 °C junction, no crash.
 
 Task 18's machine trouble: the GPU (a Sapphire Nitro+ OC RX 6900 XT) fell off the PCIe bus four times that day, each
 time while LM Studio was processing a prompt. Not the VRAM: the fourth crash came at 32k context with 1.3 GiB free

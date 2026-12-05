@@ -19,7 +19,7 @@ import yaml
 
 from .agent import INTERRUPTED, Agent, answer_open_calls, answer_pause, new_state
 from .config import CFG, RUNS_DIR, USER_LESSONS_DIR
-from .doctor import checks as doctor_checks
+from .doctor import machine_checks, model_checks
 from .mcp import serve
 from .models import is_local, resolve
 from .prompts import detect_topics
@@ -263,11 +263,20 @@ def cmd_cost(a):
 
 def cmd_doctor(a):
     try:
-        model = resolve(CFG, a.model)  # before any check: an unknown name exits as in `hank run`
+        if a.all:
+            names = list(CFG["models"]) if CFG.get("models") else ["default"]
+            models = [resolve(CFG, name) for name in names]
+            judge = CFG.get("judge_model")
+            if judge:
+                resolve(CFG, judge)  # an unknown judge exits before any check, as in `hank run`
+        else:
+            models = [resolve(CFG, a.model)]  # before any check: an unknown name exits as in `hank run`
     except ValueError as e:
         sys.exit(f"hank: {e}")
     failed = False
-    for check in doctor_checks(model):
+
+    def show(check):
+        nonlocal failed
         if a.json:
             print(json.dumps(check), flush=True)
         else:
@@ -275,6 +284,16 @@ def cmd_doctor(a):
             if check["fix"]:
                 print(f"        fix: {check['fix']}", flush=True)
         failed = failed or check["status"] == "fail"
+
+    for m in models:
+        if a.all and not a.json:
+            print(f"== {m['name']} ==", flush=True)
+        for check in model_checks(m):
+            show(check)
+    if a.all and not a.json:
+        print("== machine ==", flush=True)
+    for check in machine_checks():
+        show(check)
     sys.exit(1 if failed else 0)
 
 
@@ -373,7 +392,9 @@ def main():
     p = sub.add_parser(
         "doctor", help="check the setup: probe the model live, then the machine; suggests fixes, never edits the config"
     )
-    p.add_argument("--model", metavar="NAME")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--model", metavar="NAME")
+    group.add_argument("--all", action="store_true", help="every configured model, then the machine")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_doctor)
     sub.add_parser("mcp", help="an MCP server on stdio over these commands, for agents that call tools").set_defaults(

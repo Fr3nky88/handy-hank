@@ -6,18 +6,17 @@ in [EVIDENCE](EVIDENCE.md). This is what comes next, roughly in order.
 ## Next
 
 1. **`hank doctor`, the rest.** It exists: one live request tells whether the server answers, and with the configured
-   model; whether the model calls tools; where its reasoning comes back; and the context size, from the config or the
-   server, else unknown. Then the machine: does the sandbox start, folders of PATH under /tmp, ffmpeg, OpenSCAD, Node,
-   playwright-core, Pillow, SearXNG. Each problem comes with a fix. Left:
+   model; whether the model calls tools; where its reasoning comes back; tokens per second; the request field that makes
+   the model think less; whether the chat template renders the reasoning sent back (`send_reasoning`); whether the
+   server accepts images (vision); and the context size, read from LM Studio, llama.cpp, Ollama or vLLM when possible —
+   a configured `context_tokens` is checked against what the server reports — plus the quantization the server reports.
+   Then the machine: does the sandbox start, folders of PATH under /tmp, ffmpeg, OpenSCAD, Node, playwright-core,
+   Pillow, SearXNG. Each problem comes with a fix. `--all` checks every configured model first; see
+   [Model server setup](https://github.com/Fr3nky88/handy-hank/blob/main/docs/MODEL-SERVER.md). Left:
    - the checks inside the sandbox, each tool run through it;
-   - which request field makes the model think less, kept only when it measurably shortens the reasoning;
-   - whether the chat template sends the reasoning back (`send_reasoning`), from the prompt tokens;
-   - the context size from Ollama and vLLM, and a configured `context_tokens` checked against the server's;
-   - the model's recommended sampling against Hank's temperature, a quantization under 4 bits, tokens per second,
-     vision;
-   - every configured model and the judge model;
+   - the model's recommended sampling against Hank's temperature, and a per-model effort line in the system prompt;
    - the Brave key file, Blender and Chrome, and a live `sandbox-exec` run on macOS;
-   - the doctor as an MCP tool, and a "Model server setup" docs page.
+   - the doctor as an MCP tool.
 2. **Safety.** A network allowlist for ordinary tasks (`network: false`, `secrets:` and `private: true` exist).
 3. **Portability.** macOS has its sandbox (`sandbox-exec`) and runs in CI; next:
    - real runs on a Mac;

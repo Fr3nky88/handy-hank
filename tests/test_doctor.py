@@ -49,7 +49,6 @@ def test_probe_a_model_that_calls_tools_and_reasons_apart(tmp_path, fake):
     assert c["reasoning"]["status"] == "ok" and c["reasoning"]["value"] == "reasoning_content"
     for check in c.values():
         assert {"name", "status", "detail", "fix", "value"} <= set(check) and check["status"] in STATUSES, check
-    assert len(seen) == 1  # one chat request
     assert seen[0]["model"] == "fake" and [t["function"]["name"] for t in seen[0]["tools"]] == ["ping"]
     assert (tmp_path / "config.yml").read_text() == yaml.safe_dump(config)  # suggests, never edits
     assert not (tmp_path / "runs").exists()  # not a run

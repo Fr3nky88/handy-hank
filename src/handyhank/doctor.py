@@ -4,6 +4,7 @@ fix what is missing; the doctor suggests and never edits the config, and reports
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,14 +33,51 @@ TOOLS = {  # name: (what needs it, how to install it)
     "node": ("the browser tool", "install Node.js from https://nodejs.org or your package manager"),
 }
 
+KNOBS = [  # the request fields tried in order by the effort check; true/false are Python True/False
+    {"reasoning_effort": "none"},  # top level, as LM Studio and OpenAI take it
+    {"chat_template_kwargs": {"enable_thinking": False}},
+    {"think": False},  # Ollama
+    {"reasoning": {"effort": "none"}},  # OpenRouter
+]
+REASONING = (
+    "The user wants the ping tool called with the word hello, so I will call it now and wait for the answer. " * 20
+)
+IMAGE = (
+    "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAJ0lEQVR42u3NsQkAA"
+    "AjAsP7/tF7hIASyp6lTCQQCgUAgEAgEgi/BAjLD/C5w/SM9AAAAAElFTkSuQmCC"
+)
+
 
 def check(name, status, detail, fix=None, value=None):
     return {"name": name, "status": status, "detail": detail, "fix": fix, "value": value}
 
 
+def _post(m, body):
+    """POST a chat body to the model (headers from models.headers(m), the model's timeout, no retry); return
+    (the parsed answer or None, what went wrong as a short reason, the HTTP error code or None). The answer is kept
+    only when it is a chat completion (choices[0].message exists)."""
+    try:
+        req = urllib.request.Request(m["url"], json.dumps(body).encode(), models.headers(m))
+        with urllib.request.urlopen(req, timeout=m["timeout"]) as r:
+            text = r.read().decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        answer = e.read().decode(errors="replace")
+        return None, f"answered HTTP {e.code}: {answer[:200]}", e.code
+    except Exception as e:  # refused, timed out
+        return None, f"does not answer: {getattr(e, 'reason', e)}", None
+    try:
+        data = json.loads(text)
+        dict(data["choices"][0]["message"])  # kept only when it is a chat completion
+    except (ValueError, KeyError, IndexError, TypeError):
+        return None, f"answered, but not with a chat completion: {text[:200]}", None
+    return data, None, None
+
+
 def _probe(m):
-    """One chat request with the ping tool, no retry: (the answer's message or None, the check "model")."""
-    url, start = m["url"], time.time()
+    """One chat request with the ping tool, no retry; returns (the body sent, its answer or None, the seconds it took,
+    the check "model")."""
+    url = m["url"]
+    start = time.time()
     body = {
         "model": m["model"],
         "messages": [{"role": "user", "content": 'Call the ping tool with the word "hello".'}],
@@ -48,28 +86,19 @@ def _probe(m):
         "max_tokens": m["max_tokens"],
         **(m["extra_body"] or {}),
     }
-    fix = f"check url, model and api_key_env in {USER_CONFIG_PATH}"
-    try:
-        req = urllib.request.Request(url, json.dumps(body).encode(), models.headers(m))
-        with urllib.request.urlopen(req, timeout=m["timeout"]) as r:
-            text = r.read().decode(errors="replace")
-    except urllib.error.HTTPError as e:
-        answer = e.read().decode(errors="replace")
-        return None, check("model", "fail", f"{url} answered HTTP {e.code}: {answer[:200]}", fix)
-    except Exception as e:  # refused, timed out
-        where = f"start the model server and load {m['model']}, or correct url and model in {USER_CONFIG_PATH}"
-        return None, check("model", "fail", f"{url} does not answer: {getattr(e, 'reason', e)}", where)
-    try:
-        data = json.loads(text)
-        message = dict(data["choices"][0]["message"])
-    except (ValueError, KeyError, IndexError, TypeError):
-        return None, check("model", "fail", f"{url} answered, but not with a chat completion: {text[:200]}", fix)
-    detail = f"{m['name']} ({m['model']}) at {url} answers in {time.time() - start:.1f}s"
+    data, error, code = _post(m, body)
+    seconds = time.time() - start
+    if data is None:
+        fix = f"check url, model and api_key_env in {USER_CONFIG_PATH}"
+        if error.startswith("does not answer"):  # refused or timed out
+            fix = f"start the model server and load {m['model']}, or correct url and model in {USER_CONFIG_PATH}"
+        return body, None, seconds, check("model", "fail", f"{url} {error}", fix)
+    detail = f"{m['name']} ({m['model']}) at {url} answers in {seconds:.1f}s"
     served = str(data.get("model") or m["model"])
     if not (served.startswith(m["model"]) or m["model"].startswith(served)):  # LM Studio: its loaded model answers
         fix = f"set model to {served} in {USER_CONFIG_PATH}, or load {m['model']}"
-        return message, check("model", "warn", f"{detail}, but {served} answered", fix, url)
-    return message, check("model", "ok", detail, None, url)
+        return body, data, seconds, check("model", "warn", f"{detail}, but {served} answered", fix, url)
+    return body, data, seconds, check("model", "ok", detail, None, url)
 
 
 def _tool_calls(message):
@@ -103,23 +132,182 @@ def _reasoning(message):
     return check("reasoning", "unknown", "none in the reply: the model did not reason, or the server dropped it")
 
 
-def _context(m, answered):
-    """From context_tokens in the config, else from the server after the probe (LM Studio reports the size of a
-    loaded model only, and the probe loads it), else unknown."""
+def _speed(data, seconds):
+    if data is None:
+        return check("speed", "unknown", "no reply from the model")
+    usage = data.get("usage") or {}
+    completion = usage.get("completion_tokens")
+    if not isinstance(completion, (int, float)):
+        return check("speed", "unknown", "the server does not report usage")
+    value = round(completion / max(seconds, 0.001), 1)
+    detail = f"{value} tokens/s ({completion} tokens in {seconds:.1f}s, prompt processing included)"
+    return check("speed", "ok", detail, None, value)
+
+
+def _effort(m, body, data, reasoning_value):
+    if data is None:
+        return check("effort", "unknown", "no reply from the model")
+    choice = data["choices"][0]
+    usage = data.get("usage") or {}
+    completion = usage.get("completion_tokens")
+    if reasoning_value is None:
+        return check("effort", "unknown", "the probe saw no reasoning")
+    if not isinstance(completion, (int, float)):
+        return check("effort", "unknown", "the server does not report usage")
+    if choice.get("finish_reason") == "length":
+        return check("effort", "unknown", "the probe's reply was cut at max_tokens")
+    cap = max(1, completion // 2)
+    for field in KNOBS:
+        try_body = {**body, **field, "max_tokens": cap}
+        answer, _, _ = _post(m, try_body)
+        if answer is None:
+            continue
+        a_choice = answer["choices"][0]
+        if not (a_choice.get("message") or {}).get("tool_calls"):
+            continue
+        if a_choice.get("finish_reason") == "length":
+            continue
+        detail = f"{json.dumps(field)} at least halves the reasoning (the probe took {completion} completion tokens)"
+        fix = f"to make the model think less, add this to its extra_body in {USER_CONFIG_PATH}: {json.dumps(field)}"
+        return check("effort", "ok", detail, fix, field)
+    tried = ", ".join(next(iter(k)) for k in KNOBS)
+    return check(
+        "effort",
+        "ok",
+        f"no request field halves the reasoning (tried {tried})",
+        "see https://github.com/Fr3nky88/handy-hank/blob/main/docs/MODEL-SERVER.md for what else shortens it",
+    )
+
+
+def _send_reasoning(m, body, reasoning_value):
+    """Does the chat template render the reasoning Hank sends back? Two POSTs of the same short history, first without
+    the reasoning, then with it; growth in prompt tokens says whether the template keeps it."""
+    if reasoning_value != "reasoning_content":
+        return check(
+            "send_reasoning",
+            "unknown",
+            "the probe saw no reasoning_content (the only reasoning Hank sends back)",
+        )
+    call = {
+        "id": "call_1",
+        "type": "function",
+        "function": {"name": "ping", "arguments": json.dumps({"word": "hello"})},
+    }
+    user = body["messages"][0]
+    tool_msg = {"role": "tool", "tool_call_id": "call_1", "content": "pong"}
+    prompts = []
+    for with_reasoning in (False, True):
+        assistant = {"role": "assistant", "content": "", "tool_calls": [call]}
+        if with_reasoning:
+            assistant["reasoning_content"] = REASONING
+        answer, _, _ = _post(
+            m,
+            {
+                "model": m["model"],
+                "temperature": m["temperature"],
+                **(m["extra_body"] or {}),
+                "tools": [PING],
+                "max_tokens": 1,
+                "messages": [user, assistant, tool_msg],
+            },
+        )
+        prompt = (answer.get("usage") or {}).get("prompt_tokens") if answer else None
+        if not isinstance(prompt, (int, float)):
+            return check("send_reasoning", "unknown", "no prompt_tokens in the server's answers")
+        prompts.append(prompt)
+    growth = prompts[1] - prompts[0]
+    if growth >= 100:
+        detail = f"the chat template renders the reasoning of earlier turns (+{growth} prompt tokens)"
+        if m["send_reasoning"]:
+            return check("send_reasoning", "ok", detail, None, True)
+        fix = (
+            f"set send_reasoning: true for this model in {USER_CONFIG_PATH}: the model then sees its earlier reasoning"
+        )
+        return check("send_reasoning", "warn", detail, fix, True)
+    detail = f"the chat template drops the reasoning of earlier turns (+{growth} prompt tokens)"
+    if m["send_reasoning"]:
+        fix = f"set send_reasoning: false for this model in {USER_CONFIG_PATH}: its chat template drops the reasoning"
+        return check("send_reasoning", "warn", detail, fix, False)
+    return check("send_reasoning", "ok", detail, None, False)
+
+
+def _vision(m):
+    """Does the server accept an image? One POST with a small inline PNG; accepted when it answers with a chat
+    completion."""
+    body = {
+        "model": m["model"],
+        "temperature": m["temperature"],
+        **(m["extra_body"] or {}),
+        "max_tokens": 1,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "What colour is this image? Answer in one word."},
+                    {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{IMAGE}"}},
+                ],
+            }
+        ],
+    }
+    data, error, code = _post(m, body)
+    if data is not None:  # accepted
+        if m["vision"]:
+            return check("vision", "ok", "the server accepts images", None, True)
+        fix = f"set vision: true for this model in {USER_CONFIG_PATH}, so Hank shows it images"
+        return check("vision", "warn", "the server accepts images, but vision is off in the config", fix, True)
+    if code is not None:  # rejected by an HTTP error
+        detail = f"the server rejects images: {error.removeprefix('answered ')}"
+        if m["vision"]:
+            fix = (
+                f"load the model with its vision projector (mmproj), or set vision: false for this model in "
+                f"{USER_CONFIG_PATH}"
+            )
+            return check("vision", "fail", detail, fix, False)
+        return check("vision", "ok", "the server rejects images, and vision is off in the config", None, False)
+    return check("vision", "unknown", f"no answer to the image request: {error}")
+
+
+def _context(m, answered, reported):
+    """From context_tokens in the config (checked against what the server reports), else from the server after
+    the probe, else unknown."""
     size = m["context_tokens"]
-    detail = f"{size} tokens, from context_tokens in the config"
     if not size and not answered:
         return check("context", "unknown", "no reply from the model")
-    if not size:
-        size = models.context_window(m["url"], m["model"])
-        if (m["url"], m["model"]) in models.ASSUMED:  # no endpoint answered: not 32768, unknown
-            fix = "set context_tokens in the config to the size the model is loaded with"
-            return check("context", "unknown", "unknown: the server does not report it; Hank assumes 32768 tokens", fix)
-        detail = f"{size} tokens, reported by the server"
-    size = int(size)
-    if size < 32768:
-        return check("context", "warn", detail, "load the model with a context of 32768 tokens or more", size)
-    return check("context", "ok", detail, None, size)
+    served_size = (reported or {}).get("context")
+    if size:
+        detail = f"{size} tokens, from context_tokens in the config"
+        if served_size is not None and int(served_size) < int(size):
+            fix = f"set context_tokens to {served_size} or less, or load the model with a larger context"
+            detail = f"{size} tokens in context_tokens, but the server holds {served_size}"
+            return check("context", "warn", detail, fix, int(size))
+        size = int(size)
+        if size < 32768:
+            return check("context", "warn", detail, "load the model with a context of 32768 tokens or more", size)
+        return check("context", "ok", detail, None, size)
+    if served_size is None:
+        fix = "set context_tokens in the config to the size the model is loaded with"
+        return check("context", "unknown", "unknown: the server does not report it; Hank assumes 32768 tokens", fix)
+    detail = f"{served_size} tokens, reported by the server"
+    if int(served_size) < 32768:
+        fix = "load the model with a context of 32768 tokens or more"
+        return check("context", "warn", detail, fix, int(served_size))
+    return check("context", "ok", detail, None, int(served_size))
+
+
+def _quantization(reported):
+    """The quantization the server reports (never guessed from the model's name)."""
+    if reported is None:
+        return check("quantization", "unknown", "no reply from the model")
+    name = reported.get("quantization")
+    if not name:
+        return check("quantization", "unknown", "the server does not report it")
+    bits = re.search(r"\d+", name)  # the first number: Q4_K_M 4, IQ3_S 3, F16 16, MXFP4 4
+    if bits is None:
+        return check("quantization", "unknown", f"{name}: its bits are not known", None, name)
+    if int(bits[0]) < 4:
+        fix = "if the model loops or makes odd mistakes, try a quantization of 4 bits or more, such as Q4_K_M"
+        return check("quantization", "warn", f"{name}: under 4 bits, more prone to loops and mistakes", fix, name)
+    return check("quantization", "ok", str(name), None, name)
 
 
 def _sandbox():
@@ -212,21 +400,46 @@ def _web_search():
     return check("web_search", "ok", f"SearXNG at {url} answers", None, backend)
 
 
-def checks(m):
-    """Each check as soon as it is done: the model's (one probe), then the machine's."""
-    message, model = _probe(m)
-    yield model
-    if message is None:
-        yield check("tool_calls", "unknown", "no reply from the model")
-        yield check("reasoning", "unknown", "no reply from the model")
+def model_checks(m):
+    """The model's checks (one probe, then its own settings); every check names the model in "model"."""
+
+    def tag(c):
+        return {**c, "model": m["name"]}
+
+    body, data, seconds, model = _probe(m)
+    yield tag(model)
+    if data is None:
+        yield tag(check("tool_calls", "unknown", "no reply from the model"))
+        yield tag(check("reasoning", "unknown", "no reply from the model"))
+        yield tag(_speed(None, seconds))
+        yield tag(_effort(m, body, None, None))
+        yield tag(check("send_reasoning", "unknown", "no reply from the model"))
+        yield tag(check("vision", "unknown", "no reply from the model"))
+        served = None
     else:
-        yield _tool_calls(message)
-        yield _reasoning(message)
-    yield _context(m, message is not None)
-    yield _sandbox()
-    yield _path()
+        message = data["choices"][0]["message"]
+        yield tag(_tool_calls(message))
+        reasoning = _reasoning(message)
+        yield tag(reasoning)
+        yield tag(_speed(data, seconds))
+        yield tag(_effort(m, body, data, reasoning["value"]))
+        yield tag(_send_reasoning(m, body, reasoning["value"]))
+        yield tag(_vision(m))
+        served = models.served(m["url"], m["model"])
+    yield tag(_context(m, data is not None, served))
+    yield tag(_quantization(served))
+
+
+def machine_checks():
+    """The machine's checks; every check names no model ("model" is None)."""
+
+    def tag(c):
+        return {**c, "model": None}
+
+    yield tag(_sandbox())
+    yield tag(_path())
     for name in TOOLS:
-        yield _tool(name)
-    yield _playwright()
-    yield _pillow()
-    yield _web_search()
+        yield tag(_tool(name))
+    yield tag(_playwright())
+    yield tag(_pillow())
+    yield tag(_web_search())

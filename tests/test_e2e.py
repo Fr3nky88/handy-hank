@@ -26,6 +26,9 @@ def llm():
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
+            if not self.path.endswith("/chat/completions"):  # such as Ollama's /api/show: not this server
+                self.send_error(404)
+                return
             seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
             body = json.dumps(script.pop(0)).encode()
             self.send_response(200)
