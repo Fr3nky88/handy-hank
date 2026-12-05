@@ -15,8 +15,14 @@ HOME = os.path.expanduser("~")
 # Paths hidden from the model inside the sandbox: credentials and keys.
 SECRET_DIRS = [".ssh", ".gnupg", ".aws", ".kube", ".docker", ".config/gh", ".password-store", ".local/share/keyrings"]
 SECRET_FILES = [".git-credentials", ".netrc", ".claude/.credentials.json", ".pgpass", ".my.cnf"]
-# Package manager caches that stay writable (npm, maven, pip...).
-CACHE_DIRS = [".npm", ".m2", ".cache", ".gradle", ".cargo/registry", "Library/Caches"]
+# Package manager and tool caches that stay writable: named folders, never all of ~/.cache or ~/Library/Caches, which
+# hold mail, browser and other agents' caches too (one held a copy of the bench's checks, issue #13). On Linux the rest
+# of ~/.cache is an empty folder for the run.
+CACHE_NAMES = ["pip", "uv", "pypoetry", "pnpm", "yarn", "Yarn", "node", "node-gyp", "ms-playwright", "go-build",
+               "pre-commit", "deno", "huggingface", "matplotlib", "fontconfig"]  # fmt: skip
+CACHE_DIRS = [".npm", ".m2", ".gradle", ".cargo/registry"] + [
+    f"{root}/{name}" for root in (".cache", "Library/Caches") for name in CACHE_NAMES
+]
 # What the hidden home still shows, read-only: toolchains, their variables, and what PATH reaches in it.
 TOOL_DIRS = [".local/lib", ".local/share/uv/python", ".nvm", ".pyenv", ".rbenv", ".cargo", ".rustup", ".sdkman",
              ".volta", ".bun", ".deno", "go", ".gitconfig", ".config/git"]  # fmt: skip
@@ -109,6 +115,7 @@ def build_argv(command, wt, tmp, extra_rw=(), env=None, allow_docker=False, extr
     if sys.platform != "linux":
         raise OSError(f"no sandbox on {sys.platform}: run Hank in WSL, or set sandbox: false in the config")
     a = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", tmp, "/tmp", "--tmpfs", HOME]
+    a += ["--tmpfs", os.path.join(HOME, ".cache")]  # a tool's other caches land here and go away with the run
     for p in readable_home(extra_ro):
         a += ["--ro-bind", p, p]
     for root in [wt, *extra_rw]:

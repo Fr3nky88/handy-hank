@@ -25,8 +25,9 @@ def box():
     """A fake home with credentials and a cache, a git project, the run's tmp, an extra writable dir and one outside.
     Not under the temp dir: the Linux sandbox puts the run's tmp in place of /tmp."""
     base = Path(tempfile.mkdtemp(prefix="hank-sandbox-test-", dir=os.path.expanduser("~")))
-    for d in ("project", "runtmp", "extra", "outside", "home/.ssh", "home/.cache"):
+    for d in ("project", "runtmp", "extra", "outside", "home/.ssh", "home/.cache/pip", "home/.cache/mailer"):
         (base / d).mkdir(parents=True)
+    (base / "home/.cache/mailer/inbox").write_text("PRIVATE-MAIL\n")
     (base / "home/.ssh/id_test").write_text("SECRET-KEY\n")
     (base / "home/.git-credentials").write_text("SECRET-TOKEN\n")
     (base / "home/notes.txt").write_text("PRIVATE-NOTE\n")
@@ -51,10 +52,20 @@ def sh(box, command, readable=(), path=None):
 
 @real
 def test_writes_in_the_project_the_runs_tmp_the_caches_and_writable_dirs(box):
-    r = sh(box, f'echo p > made.txt; echo t > "$TMPDIR/t.txt"; echo e > {box}/extra/e.txt; echo c > "$HOME/.cache/c"')
+    writes = f'echo p > made.txt; echo t > "$TMPDIR/t.txt"; echo e > {box}/extra/e.txt; echo c > "$HOME/.cache/pip/c"'
+    r = sh(box, writes)
     assert r.returncode == 0, r.stdout
-    for f in ("project/made.txt", "runtmp/t.txt", "extra/e.txt", "home/.cache/c"):
+    for f in ("project/made.txt", "runtmp/t.txt", "extra/e.txt", "home/.cache/pip/c"):
         assert (box / f).exists(), f
+
+
+@real
+def test_other_caches_are_hidden_and_new_ones_stay_in_the_run(box):
+    r = sh(box, 'cat "$HOME/.cache/mailer/inbox"; mkdir -p "$HOME/.cache/newtool" && echo n > "$HOME/.cache/newtool/n"')
+    assert "PRIVATE-MAIL" not in r.stdout, r.stdout
+    assert not (box / "home/.cache/newtool").exists()
+    if sys.platform == "linux":  # an empty ~/.cache for the run: a tool that writes a cache still works
+        assert r.returncode == 0, r.stdout
 
 
 @real
