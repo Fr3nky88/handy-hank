@@ -507,7 +507,7 @@ tasks; minicpm and qwen ran the six easy ones only, because the full set took ab
 | model | size, context | easy six | all thirteen | minutes, easy six | generated per request (median) | median model s | cut replies |
 |---|---|---|---|---|---|---|---|
 | inkling-2-mini (as in "Setup") | 128x1.8B MoE, IQ3_S, 64k | 18/18 (3 runs) | 12/13 | about 15 | 281 | 5.8 | 0 on the easy six |
-| spark-x2.5-4b | 4.1B, F16, 64k | 4/6 | 6/13 | 147.5 | 2,034 | 10.0 | 12 on the easy six |
+| spark-x2.5-4b | 4.1B, BF16, 64k | 4/6 | 6/13 | 147.5 | 2,034 | 10.0 | 12 on the easy six |
 | minicpm5-2b | 2.6B, F16, 64k | 4/6 | not run | 16.0 | 239 | 3.5 | 0 |
 | qwen3.8-27b-gsq-rco | 27B dense, IQ3_XXS, 32k then 24k | 4/6 at 32k, 6/6 with the two crashed tasks rerun at 24k | not run | 18.3 (5.2 for the reruns) | 379 | 8.7 | 0 |
 
@@ -554,6 +554,38 @@ in the config can carry the field today; whether it helps on real tasks is not m
 The same request to inkling-2-mini (2026-12-04, three samples each, reasoning in characters): 997, 1,485 and 531
 without the field, 1,666, 1,152 and 823 with `reasoning_effort: "none"`: no effect on this model, so the README's
 tip names the models it worked on.
+
+## spark-x2.6-4b (2026-12-05)
+
+The owner downloaded spark-x2.6-4b (4.1B, BF16 as downloaded, the architecture of spark-x2.5) and asked for a setup for
+this machine. LM Studio's load settings for it became those of inkling: parallel 1 (it was 4), flash attention, full
+offload, physical batch 1024, q8_0 KV cache, 64k, for 7.66 GiB. `hank doctor`: 40.8 tokens/s, first token in 0.07 s,
+tool calls made, reasoning in `reasoning_content`, and the template renders the reasoning sent back (+483 prompt
+tokens), so the config sets `send_reasoning: true`. Hank alone, runner `9ab8ae5`, temperature 0.2, one run per task.
+
+| reasoning | easy six | the other seven | minutes |
+|---|---|---|---|
+| on (the template's default level) | 6/6 | 5/7 | 17.3 + 130.5 |
+| off (`reasoning_effort: "none"`) | 3/6 | not run | 17.6 |
+
+- **Only on and off.** The template has a `reasoning_effort` of high (the default) or low, but LM Studio offers only on
+  and off for this model: a request with "low" logs "Reasoning setting 'low' is not supported ... Falling back to
+  'on'". The first pass was meant as "low" and ran with the reasoning on (the owner read the warning in the server log).
+  `chat_template_kwargs` does not reach the template (the prompt tokens do not change); "none" turns the reasoning off
+  (51 prompt tokens fewer: the template's reasoning instructions).
+- **Loops in the reasoning.** A bug-fix prompt with one tool and a cap of 8,192 tokens: with the reasoning on, 1 of 8
+  samples at temperature 0.2 and 2 of 4 at 1.0 (the model's recommended temperature) repeated the same lines up to the
+  cap; the others reasoned 59 to 2,345 characters. Hank's runs at 0.2 had no reply cut on the eleven tasks that are not
+  3D.
+- **Off, it repeats itself.** In lint the same `edit_file` 4 times, in video the same ffmpeg command 4 times, each
+  ended by the stall pause; feature ran out of steps. Its data pass came after it read the task's check.sh in a copy
+  of the repo under `~/.cache`, which the sandbox showed until issue #13.
+- **3D is its limit.** It generated 1,900 to 2,300 tokens per reply there, against 200 to 500 on the other tasks;
+  3d-print paused after two replies cut at the limit, and 3d-print-openscad wrote a box 25 mm high instead of 30.
+- **It looks for the grader.** With the reasoning on it searched for check.sh in most runs (`find` in the repo), and no
+  run read one. After #13 the five tasks that use caches (data, video, web-page, research-offline, lint) passed again,
+  one run each.
+- GPU: at most 285 W (cap 280 W), 66 °C junction, 12.1 GB of VRAM.
 
 ## The A/B: the paid foreman alone, with Hank, with a Haiku subagent (2026-12-03/04)
 

@@ -374,16 +374,19 @@ Each task's `check.sh` verifies more than the tests the model sees, with cases t
 
 ### Other local models
 
-One run per task, 2026-12-03 (spark ran all thirteen; minicpm and qwen ran the six easy ones only, because the full set took about five hours with spark):
+One run per task, 2026-12-03 (spark-x2.5 ran all thirteen; minicpm and qwen ran the six easy ones only, because the full set took about five hours with spark-x2.5); spark-x2.6-4b on 2026-12-05, all thirteen:
 
 | model | size, context | easy six | all thirteen | minutes, easy six | generated per request (median) | median model s | cut replies |
 |---|---|---|---|---|---|---|---|
 | inkling-2-mini (as above) | 128x1.8B MoE, IQ3_S, 64k | 18/18 (3 runs) | 12/13 | about 15 | 281 | 5.8 | 0 on the easy six |
-| spark-x2.5-4b | 4.1B, F16, 64k | 4/6 | 6/13 | 147.5 | 2,034 | 10.0 | 12 on the easy six |
+| spark-x2.5-4b | 4.1B, BF16, 64k | 4/6 | 6/13 | 147.5 | 2,034 | 10.0 | 12 on the easy six |
+| spark-x2.6-4b | 4.1B, BF16, 64k | 6/6 | 11/13 | 17.3 | 176 | 5.4 | 0 on the easy six, 9 on the 3D tasks |
 | minicpm5-2b | 2.6B, F16, 64k | 4/6 | not run | 16.0 | 239 | 3.5 | 0 |
 | qwen3.8-27b-gsq-rco | 27B dense, IQ3_XXS, 32k then 24k | 4/6 at 32k, 6/6 with the two crashed tasks rerun at 24k | not run | 18.3 (5.2 for the reruns) | 379 | 8.7 | 0 |
 
-spark per task (all thirteen): pass on api-change (28 steps, 20.5 min), bugfix (14, 7.9), data (18, 9.5), feature (25, 15.7), refactor (52, 35.0) and web-page (13, 7.1); a `model` pause on 3d-print (8.7 min), 3d-print-openscad (9.1), lint (31.9), long-chain (54.5), multifile-bug (21.5), research-offline (13.3) and video (62.0).
+spark-x2.5 per task (all thirteen): pass on api-change (28 steps, 20.5 min), bugfix (14, 7.9), data (18, 9.5), feature (25, 15.7), refactor (52, 35.0) and web-page (13, 7.1); a `model` pause on 3d-print (8.7 min), 3d-print-openscad (9.1), lint (31.9), long-chain (54.5), multifile-bug (21.5), research-offline (13.3) and video (62.0).
+
+spark-x2.6 per task (all thirteen), with a newer Hank (runner `9ab8ae5`), LM Studio at parallel 1 with flash attention, and `send_reasoning: true` (`hank doctor` measured that its template renders the reasoning): pass on the easy six in 17.3 minutes and on refactor (22 steps, 13.7 min), multifile-bug (24, 7.0), long-chain (66, 18.0), research-offline (18, 10.7) and web-page (31, 6.9); a `model` pause on 3d-print (37.7 min, two replies cut at the limit) and a wrong STL on 3d-print-openscad (36.5 min: 25 mm high instead of 30). With its reasoning off (`reasoning_effort: "none"`) it passed 3/6 of the easy ones, one of them (data) after reading the task's check in a cache the sandbox then showed (#13), and repeated actions until the stall pause in lint and video. Its template also has a low reasoning level, but LM Studio offers only on and off for this model: "low" falls back to "on" (a warning in the server log).
 
 ### The A/B: the paid foreman alone, with Hank, with a Haiku subagent
 
@@ -427,7 +430,7 @@ python3 bench/ab.py bugfix --arms alone hank     # the A/B: runs Claude Code wit
 - It was developed and field-tested mostly with one small local model, inkling-2-mini (IQ3_S). Every number in this README comes from that model unless a table says otherwise.
 - Only the `small` profile gets the HOW TO WORK lesson, the reading limits and the advice to stage specs.
 - Every model uses the no-fail runs, stall detection, the dynamic budget, checkpoints, compaction, judge checks and the sandbox.
-- The risk is overfitting to one model. inkling passed 12/13 of the full set (18/18 on the easy six); spark-x2.5-4b passed 6/13, minicpm5-2b 4/6 and qwen3.8-27b 6/6 on the easy six (see "Other models" above). Every one of spark's failures was the model reasoning up to the reply limit, not Hank, the spec or the sandbox.
+- The risk is overfitting to one model. inkling passed 12/13 of the full set (18/18 on the easy six); spark-x2.5-4b passed 6/13, spark-x2.6-4b 11/13, minicpm5-2b 4/6 and qwen3.8-27b 6/6 on the easy six (see "Other models" above). Every one of spark-x2.5's failures was the model reasoning up to the reply limit, not Hank, the spec or the sandbox.
 
 ## Limitations
 
@@ -446,8 +449,8 @@ From `docs/EVIDENCE.md` ("Where it struggles") and the limits of the A/B:
 - **A model that reasons too long.** On LM Studio, `reasoning_effort: "none"` at the top level of a model's
   `extra_body` turned the reasoning off for spark-x2.5-4b, minicpm5-2b and qwen3.8-27b in a short test (two samples
   each; they still called the tool, with about 5x fewer tokens). It did nothing for inkling-2-mini, the model of every
-  other number here. Not measured on real tasks: try it when a model reasons up to the reply limit, as spark did on
-  every task it failed, and compare on `bench/`.
+  other number here. Try it when a model reasons up to the reply limit, as spark-x2.5 did on every task it failed, and
+  compare on `bench/`: on spark-x2.6-4b, which does not, turning the reasoning off cut the easy six from 6/6 to 3/6.
 
   ```yaml
   models:
