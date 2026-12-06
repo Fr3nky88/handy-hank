@@ -62,6 +62,13 @@ sandbox, run `hank doctor`: it probes the model and checks the machine, with a f
 
    A value that contains `: ` must be quoted or written as a block (`|`).
 
+   Hank's guards refuse some actions. A goal must not ask for one of them, or the run stalls:
+   - `write_file` and `edit_file` refuse a .py, .json or .yml file that would not parse. A test that needs a broken
+     file writes it from its own code at run time.
+   - Reading is blocked after many steps that change no file of the work.
+   - The project's formatter runs after each edit.
+   - `finish` is refused while a check fails, or while a file the run changed has a new static error (`lint`).
+
 2. `hank run spec.yml` runs until Hank finishes or pauses, usually 1 to 15 minutes, then prints the report.
    - Exit code 0: done.
    - Exit code 3: paused for you. This happens on a question, at the end of the step budget, on a stall or on a

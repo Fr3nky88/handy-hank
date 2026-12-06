@@ -313,6 +313,13 @@ def new_static_errors(spec, wt, rels):
     return errors
 
 
+NOT_PARSED = (  # a test that needs a broken file on purpose was a dead end in task 23: the way out, named
+    "ERROR: {path} would not parse after this change ({err}); the file was not changed. Fix the syntax. If the task "
+    "needs a file that does not parse on purpose (a test case), the test writes it at run time, from a string in its "
+    "code, to a temporary folder."
+)
+
+
 class Toolbox:
     def __init__(self, spec, wt, run):
         self.spec, self.wt, self.run = spec, wt, run
@@ -567,7 +574,7 @@ class Toolbox:
         self.check_write(p)
         err = parse_error(path, content)
         if err:
-            return f"ERROR: {path} would not parse after this change ({err}); the file was not changed."
+            return NOT_PARSED.format(path=path, err=err)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         Path(p).write_text(content, encoding="utf-8")
         line = self._format(p)
@@ -597,7 +604,7 @@ class Toolbox:
         new_txt = txt.replace(old, new) if replace_all else txt.replace(old, new, 1)
         err = parse_error(path, new_txt)
         if err:
-            return f"ERROR: {path} would not parse after this change ({err}); the file was not changed."
+            return NOT_PARSED.format(path=path, err=err)
         Path(p).write_text(new_txt, encoding="utf-8")
         line = self._format(p)
         first = new_txt[: txt.index(old)].count("\n")  # 0-based line where the (first) change starts

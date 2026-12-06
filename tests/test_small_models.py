@@ -28,6 +28,7 @@ def test_edits_that_break_parsing_are_rejected(box, tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n")
     out = box.edit_file("a.py", "x = 1", "x = (1")
     assert out.startswith("ERROR") and "SyntaxError" in out
+    assert "on purpose" in out and "at run time" in out  # the way out for a test that needs a broken file
     assert (tmp_path / "a.py").read_text() == "x = 1\n"  # file untouched
     (tmp_path / "c.json").write_text('{"a": 1}\n')
     assert box.edit_file("c.json", '"a": 1', '"a": ').startswith("ERROR")
