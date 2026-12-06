@@ -944,6 +944,51 @@ minutes:
   where the command writes one JSON line per run. The foreman fixed the test and finished the review.
 - A real run on OpenRouter reported `$0.0003` for 3 requests.
 
+## Notes for the review, built by Qwen4 through OpenRouter (task 25, 2026-12-06)
+
+Issue #16. At the end of a run Hank notes three things the foreman's review looked for by hand. They go to the
+report's "Notes for the review", to `events.jsonl` and to `hank stats`, and they never refuse finish:
+- files changed outside the paths the spec names;
+- a diff over its budget (400/800/1600 lines for the profiles, or the spec's `diff_budget`);
+- reads of the hidden checks.
+
+**The build.** This was the first task built by a hosted model: Hank on `qwen/qwen4-35b-a3b` through OpenRouter, with
+no `context_tokens`, so the 1M context came from the provider's list.
+- 187 steps and **$0.10**. 94% of the 7.2M tokens read came from the provider's cache. The prompt reached 72k
+  tokens: with a million of context, Hank compacts late.
+- The foreman stepped in three times:
+  - Step 1 used its 60-step segment with two tests red, for a trailing dot and the removed lines. The reading block
+    of the small profile had fired 5 times. The foreman fixed both.
+  - After the conversation restarted at step 2, Qwen4 sent `old_string` and `new_string` to `edit_file`, Claude
+    Code's names. It did so 14 times, including after a note that named the right ones, and paused on the stall. In
+    the bench and in step 1 it had used Hank's names in all its calls (27 of 27 in the bench). Its own successful
+    calls seem to have anchored it, and the restart dropped them.
+  - The fix went into Hank (`572726e`): the tools take Claude Code's and opencode's names, and a refusal names the
+    parameters a tool does not take. Then the run finished.
+
+**The bench before and after.** The 7 tasks of issue #20, two passes each, with Qwen4 at a 64k context:
+
+| runner | passed | minutes | steps | tokens | cost reported |
+|---|---|---|---|---|---|
+| before (`cb3cb33`) | 14/14 | 4.3 | 165 | 836,524 | - |
+| after, first try (`f8d894e`) | 13/14 | 6.8 | 200 | 1,195,786 | $0.046 |
+| after (`8494118`) | 14/14 | 4.2 | 182 | 1,045,179 | $0.036 |
+
+- **The first try changed the notes.** Hank's first message shows each check's command. Qwen4 ran it, the sandbox
+  hid the script, and the call failed: the notes counted that as a search. A new chart or video also counted its
+  bytes as lines. Now running a check's command is no search, and a binary file adds no lines (`8494118`).
+- **The model, not the notes:** the miss of the first try was lint. Qwen4 rewrote the same docstring back and forth
+  5 times, then 2 replies ran to the reply cap.
+- **What the notes found on the last bench:**
+  - **Reads of the checks: 8 in the 14 runs, all real.** On lint, data and long-chain, Qwen4 tried
+    `cat .../bench/<task>/check.sh` or listed the check's folder, guessing the path from the work folder's path.
+    The sandbox refused every one.
+  - **Files outside the spec:** `make_summary.py` on data, the leftover script that issue #20 found by hand, twice.
+    `tests/__init__.py` on long-chain is harmless. On feature, `wordfreq/cli.py` was flagged because the spec says
+    "the wordfreq CLI" without its path.
+  - **Over budget:** only long-chain, at 411 and 451 lines against the small profile's 400.
+- **No time cost:** the notes run once at finish, and the search test runs once per call.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`
