@@ -743,11 +743,12 @@ def diff_lines(wt, changed, base):
     """Lines added plus removed in the run's changed files; None when none could be counted, 0 for no files."""
     total, counted = 0, False
     for rel, digest in changed.items():
-        if digest is None:  # a file that did not exist: its current lines
+        if digest is None:  # a file that did not exist: its current lines, none for a binary file (an image, a video)
             try:
-                total += len(Path(wt, rel).read_text(errors="replace").splitlines())
+                data = Path(wt, rel).read_bytes()
             except OSError:
                 continue
+            total += 0 if b"\0" in data[:8192] else len(data.splitlines())
             counted = True
         elif base:
             r = subprocess.run(["git", "diff", "--numstat", base, "--", rel], cwd=wt, capture_output=True, text=True)

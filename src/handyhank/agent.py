@@ -244,6 +244,8 @@ class Agent:
         self.images: list = []
         self.st["model"] = f"{self.model['name']} ({self.model['model']}, {self.model['profile']})"
         self.hints = check_hints(self.spec, self.wt, RUNS_DIR)  # the paths that point at the hidden checks
+        steps = [self.spec, *(self.spec.get("steps") or [])]
+        self.check_cmds = [c["cmd"] for s in steps for c in s.get("checks") or [] if c.get("cmd")]
 
     # --- control tools (the work tools live in Toolbox)
     @tool
@@ -455,9 +457,12 @@ class Agent:
                 f"[{st['step']}] {round(time.time() - t0)}s {name} {json.dumps(args, ensure_ascii=False)[:300]}"
             )
             if name == "bash" or name in EXPLORE:  # a search for the hidden checks is noted, never refused
-                text = args.get("command") if name == "bash" else json.dumps(args, ensure_ascii=False)
-                if any(hint in (text or "") for hint in self.hints):
-                    text = cut(text, 120)
+                text = str(args.get("command")) if name == "bash" else json.dumps(args, ensure_ascii=False)
+                ran = text
+                for cmd in self.check_cmds:  # running a check's command, which the first message shows, is no search
+                    ran = ran.replace(cmd, "")
+                if any(hint in ran for hint in self.hints):
+                    text = text[:120]
                     st.setdefault("check_searches", []).append(f"step {st['step']}, {name}: {text}")
                     self.run.event("check_search", step=st["step"], tool=name, text=text)
             t1, restart = time.time(), False

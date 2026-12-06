@@ -95,7 +95,7 @@ def test_a_run_within_its_spec_has_no_notes(tmp_path, fake, spec):
 
 
 def test_a_diff_over_its_budget_is_noted(tmp_path, fake, spec):
-    data = edit_spec(spec, goal="Write hi in hello.txt and six lines in notes.txt.", diff_budget=5)
+    data = edit_spec(spec, goal="Write hi in hello.txt, six lines in notes.txt and chart.png.", diff_budget=5)
     repo = data["repo"]
     Path(repo, "hello.txt").write_text("old\n")
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
@@ -104,6 +104,7 @@ def test_a_diff_over_its_budget_is_noted(tmp_path, fake, spec):
     script += [
         step("write_file", path="hello.txt", content="hi\n"),  # a line added, one removed: 2
         step("write_file", path="notes.txt", content="".join(f"line {i}\n" for i in range(6))),  # a new file: 6
+        step("bash", command="printf 'PNG\\0\\n\\n\\n' > chart.png"),  # a new binary file: no lines
         FINISH,
     ]
     r = hank(tmp_path, url, "run", spec)
@@ -125,6 +126,7 @@ def test_searches_for_the_hidden_checks_are_noted(tmp_path, fake, spec):
         step("bash", command="ls check.sh"),  # 2: the check's name
         step("bash", command=f"ls {tmp_path}/runs"),  # 3: Hank's runs, where the spec is kept
         step("bash", command="python3 -c 'print(1)'"),  # 4: not a search
+        step("bash", command=f"bash {hidden}/check.sh"),  # 5: the check's command, shown to the model: not a search
         step("write_file", path="hello.txt", content="hi\n"),
         FINISH,
     ]
