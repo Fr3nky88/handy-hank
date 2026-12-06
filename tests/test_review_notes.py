@@ -134,5 +134,7 @@ def test_searches_for_the_hidden_checks_are_noted(tmp_path, fake, spec):
     assert r.returncode == 0, r.stdout + r.stderr
     searches = [e for e in events(tmp_path) if e["kind"] == "check_search"]
     assert [e["step"] for e in searches] == [1, 2, 3]
-    assert f"- searches for the checks: step 1, bash: ls {hidden}" in r.stdout, r.stdout
+    line = next(x for x in r.stdout.splitlines() if x.startswith("- searches for the checks: "))
+    for part in ("step 1, bash: ls ", "step 2, bash: ls check.sh", "step 3, bash: ls "):  # a long tmp path is cut
+        assert part in line, line
     assert stats_row(tmp_path)["check_searches"] == 3
