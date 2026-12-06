@@ -21,7 +21,7 @@ from .prompts import first_message, system_prompt
 from .secrets import values as secret_values
 from .stall import diagnose, stalled, step_key
 from .toolkit import Finished, Pause, schema, tool, tools_of
-from .tools import IMAGES, Toolbox, changed_files, image_url, offered, run_checks, work_state
+from .tools import IMAGES, Toolbox, changed_files, image_url, new_static_errors, offered, run_checks, work_state
 from .util import cut
 
 EXPLORE = {"read_file", "grep", "web_fetch", "web_search", "view_image"}  # read-only: count towards the block
@@ -53,6 +53,10 @@ CUT = (  # after a cut, act: more analysis is what overflowed the reply (3d-prin
 )
 PAUSED = "Not executed: paused."
 INTERRUPTED = "Interrupted: the run was stopped before this call finished."
+STATIC_REFUSED = (
+    "FINISH REFUSED: the static check finds errors this run added to the files it changed:\n{errors}\n"
+    "Fix them, then call finish again."
+)
 MAX_NO_TOOL = 15
 TOKENS_PER_CHAR = 0.3  # first guess; replaced by the ratio the server reports after each request
 
@@ -258,6 +262,10 @@ class Agent:
         ok, result, _ = self.checks()
         if not ok:
             return "FINISH REFUSED: checks fail.\n" + result
+        errs = new_static_errors(self.spec, self.wt, list(self.st.get("changed", {})))
+        if errs:
+            self.run.event("static", errors=len(errs))
+            return STATIC_REFUSED.format(errors="\n".join(errs[:30]))
         raise Finished(summary, result)
 
     # --- loop

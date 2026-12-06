@@ -15,9 +15,11 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 import urllib.request
+from collections import Counter
 from pathlib import Path
 from typing import Annotated
 
@@ -232,6 +234,83 @@ def _shown(spec, wt, binary):
     extra = [os.path.abspath(os.path.expanduser(d)) for d in dirs]
     shown = [os.path.realpath(d) for d in [wt, *sb.readable_home(extra)]]
     return not real.startswith(home + os.sep) or any(real.startswith(d + os.sep) for d in shown)
+
+
+AST_CHECK = "python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' {file}"
+
+
+def _ruff_lint(wt, spec):
+    name = _venv_or_path(wt, "ruff")
+    if not name or not _shown(spec, wt, name):
+        return AST_CHECK  # no usable ruff: a plain parse still catches syntax errors
+    if "/" in name:  # the project's .venv: absolute, so the old copy runs outside the project too
+        name = os.path.abspath(os.path.join(wt, name))
+    return f"{name} check --select F --output-format concise --quiet --no-cache {{file}}"
+
+
+def _node_check(wt, spec):
+    if not shutil.which("node"):
+        return None
+    return "node --check {file}"
+
+
+LINTERS = [
+    ((".py", ".pyi"), _ruff_lint),
+    ((".js", ".mjs", ".cjs"), _node_check),
+    ((".sh", ".bash"), lambda wt, spec: "bash -n {file}"),
+]
+
+
+def lint_command(spec, wt, rel):
+    """The command (with {file}) that checks `rel` for errors, or None if there is none."""
+    if spec.get("lint") is False or CFG.get("lint") is False:
+        return None
+    ext = os.path.splitext(rel)[1]
+    for mapping in (spec.get("lint"), CFG.get("lint")):
+        if isinstance(mapping, dict) and ext in mapping:
+            v = mapping[ext]
+            return None if v is None or v == "" else v
+    for suffixes, builder in LINTERS:
+        if ext in suffixes and (cmd := builder(wt, spec)):
+            return cmd
+    return None
+
+
+def _lint_errors(command, cwd):
+    """The error lines of a lint command run in `cwd`: none when it exits 0 or cannot run; else the non-blank lines
+    of its output, stripped, with `cwd` removed from paths."""
+    try:
+        r = subprocess.run(command, shell=True, cwd=cwd, env=task_env(), timeout=60, capture_output=True, text=True)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    out = "" if r.returncode == 0 else (r.stdout + r.stderr).replace(cwd + "/", "")
+    return [line.strip() for line in out.splitlines() if line.strip()]
+
+
+def new_static_errors(spec, wt, rels):
+    """The error lines of the files `rels` that are new since before the run (see lint_command): the same command on
+    the committed version of a file (HEAD, relative to the work folder) gives the errors it already had."""
+    errors = []
+    for rel in rels:
+        cmd = lint_command(spec, wt, rel) if os.path.isfile(os.path.join(wt, rel)) else None
+        if not cmd:
+            continue
+        command = cmd.replace("{file}", shlex.quote(rel))
+        current = _lint_errors(command, wt)
+        old = Counter()
+        g = subprocess.run(["git", "show", f"HEAD:./{rel}"], cwd=wt, capture_output=True, text=True)
+        if current and g.returncode == 0:  # a new file, or a folder outside git: every error counts
+            with tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, rel).parent.mkdir(parents=True, exist_ok=True)
+                Path(tmp, rel).write_text(g.stdout)
+                old = Counter(re.sub(r"\d+", "#", line) for line in _lint_errors(command, tmp))
+        for line in current:
+            key = re.sub(r"\d+", "#", line)
+            if old[key] > 0:
+                old[key] -= 1
+            else:
+                errors.append(line)
+    return errors
 
 
 class Toolbox:

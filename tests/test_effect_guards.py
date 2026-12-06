@@ -233,7 +233,7 @@ def test_format_by_default_only_with_a_tool_the_project_configures(tmp_path, fak
     for name, text in files.items():
         (repo / name).write_text(text)
     tool(repo / binary, log, "printf 'x = 1\\n' > \"$2\"")
-    update(spec)
+    update(spec, lint=False)  # this test is about formatters; the static check has its own tests
     script += [step("write_file", path=path, content="x=1\n"), FINISH]
     r = hank(tmp_path, url, "run", spec)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -259,7 +259,8 @@ def test_format_mapping_of_the_config_and_the_spec(tmp_path, fake, spec):
         "sandbox": False,
         "format": {".txt": f"sh {a} {{file}}", ".md": f"sh {a} {{file}}"},
     }
-    update(spec, format={".txt": f"sh {b} {{file}}", ".py": ""})  # the spec wins; empty: no formatter for .py
+    # the spec wins; empty: no formatter for .py; no static check here
+    update(spec, format={".txt": f"sh {b} {{file}}", ".py": ""}, lint=False)
     script += [*(step("write_file", path=p, content="x\n") for p in ["x.txt", "y.md", "z.py"]), FINISH]
     r = hank(tmp_path, url, "run", spec, config=config)
     assert r.returncode == 0, r.stdout + r.stderr

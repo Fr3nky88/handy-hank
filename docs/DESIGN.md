@@ -33,6 +33,7 @@ files, web, browser, vision); what is task-specific lives in lessons and checks,
 - **Run**: Hank executes a spec as an agent loop with native tool calling. State lives in
   `~/.local/share/handyhank/runs/<run-id>/` (`state.json`, `log.txt`, `report.md`, `tmp/`).
 - **Checks**: shell commands defined in the spec (build, tests, smoke tests). `finish` is refused until they all pass.
+- **Static check at finish**: before `finish` accepts the work, Hank runs a static check (ruff for Python, `node --check` for JavaScript, `bash -n` for shell, or the spec's `lint` mapping) on the files the run changed. An error the run added refuses the finish, as a failed check does; errors the file already had before the run do not count. `lint: false` turns the check off.
 - **Questions**: when Hank needs a decision or a fact, `ask_foreman` pauses the run (exit code 3). The foreman answers
   with `hank resume <id> --answer-file f`. No polling.
 - **Lessons**: short facts in `lessons/<topic>.md` (user dir overrides package defaults), injected in the system
