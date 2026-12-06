@@ -883,6 +883,26 @@ Limits: two runs per version; tasks of 5-35 steps, where the block is rare. The 
 run: task 21 put `touch /tmp/scratch &&` before every read for about 140 steps, and task 22's own run dodged the old
 guard with `echo` and a `sed` into /tmp. The next long task will show whether the guard by effect ends that.
 
+## The static check at finish on the bench (task 23, 2026-12-06)
+
+Issue #15. Hank built it (84 steps, one pause after two replies cut at the limit). opencode with DeepSeek, as the
+foreman, answered the pause and fixed the spec's finish test, which asked write_file for a .py file that does not
+parse: Hank's own guard refuses one. The foreman's review fixed the committed version read from the repo's root
+instead of the work folder. Bench: the easy six and long-chain, two runs each.
+- Before: runner `c3816da`, the night passes of issue #20.
+- After: runner `c07a378`, in the afternoon.
+
+| | passed | steps | `finish` calls | refused by the static check | minutes | median model s |
+|---|---|---|---|---|---|---|
+| before (`c3816da`) | 14/14 | 175 | 18 | - | 33.4 | 3.5 to 7.8 |
+| after (`c07a378`) | 14/14 | 178 | 18 | 0 | 52.4 | 7.8 to 11.9 |
+
+- **Same work, slower server.** The longer time is the model, not the check. The old runner rerun right after, on
+  bugfix and feature, took 7.3 and 7.4 s per request, against 5.4/5.5 and 4.7/3.7 that night, with the same tokens
+  per request. The check runs once per `finish`, in milliseconds; the finish of bugfix took 5 s in all.
+- **It never fired here.** inkling left no new pyflakes error in these tasks, so the bench shows no harm, not a gain.
+  The case it was made for is task 21's: `contextlib` used without its import, with every test green.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`
