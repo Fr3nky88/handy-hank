@@ -587,6 +587,56 @@ tokens), so the config sets `send_reasoning: true`. Hank alone, runner `9ab8ae5`
   one run each.
 - GPU: at most 285 W (cap 280 W), 66 °C junction, 12.1 GB of VRAM.
 
+## Another agent on the bench: opencode (issue #20, 2026-12-06)
+
+The question: Hank's agent loop (read, edit, run) is what every coding agent has. Does another one do as well with the
+same local model? opencode 1.19.6 (npm, in a folder of its own) ran against LM Studio's inkling-2-mini through
+`@ai-sdk/openai-compatible`, with Hank's settings: temperature 0.2, 24,000 output tokens, 65,536 of context, and the
+reasoning sent back (`interleaved`, configured but not verified). `bench/other.py` runs it inside Hank's own sandbox
+(`build_argv`): the same tools, an empty home, the checks out of sight. It gets the task as Hank does (title, goal,
+step, expected outputs) without the checks' commands, Hank's lessons or the file list; long-chain runs one session per
+step. After each session the step's checks run outside, and up to 3 times their failure (the text Hank gets) goes back
+to the session. No run needed it, so every row below is opencode alone. Hank: runner `c3816da`. Two passes each,
+interleaved: Hank, opencode, opencode, Hank.
+
+| task | Hank: minutes | Hank: steps | opencode: minutes | opencode: steps |
+|---|---|---|---|---|
+| bugfix | 1.0, 1.3 | 7, 7 | 0.9, 0.5 | 7, 5 |
+| feature | 1.9, 2.0 | 9, 16 | 0.8, 0.9 | 7, 7 |
+| lint | 2.3, 2.4 | 11, 12 | 1.4, 1.2 | 7, 7 |
+| api-change | 1.3, 0.5 | 9, 4 | 0.7, 0.7 | 6, 5 |
+| data | 2.3, 1.9 | 11, 13 | 1.4, 1.3 | 10, 10 |
+| video | 1.4, 0.9 | 9, 9 | 1.0, 0.9 | 11, 6 |
+| long-chain | 7.8, 6.4 | 28, 30 | 7.3, 6.3 | 27, 24 |
+| **all 14 runs** | **33.4** | **175** | **25.3** | **139** |
+
+- **Both passed 14/14**, opencode each time at the first try.
+- **opencode took 24% less time and 21% fewer model calls.** The difference is Hank's contract: 43 of its 175 calls were
+  `finish` (18), `run_checks` (16) and `update_plan` (9). Without them Hank made 132 calls, and opencode made 139
+  (counting the text reply that ends each session).
+- **A longer prompt, at no cost in time:** opencode's system prompt and tool schemas make 7.6k tokens before the
+  task. Its prompt per request was about 1.7 times Hank's, for 1.62M tokens against 1.25M (+30%). LM Studio reuses
+  the cached prefix.
+- **Tools:** opencode used bash for 113 of its 125 tool calls and its read tool for the rest. It never used its edit
+  or write tools, and wrote files with heredocs. Hank: bash 108, write_file 13, view_image 5 (the chart and the video's
+  frames), read_file 4, edit_file 2.
+- **Quality, the same or a little better:**
+  - opencode's diffs were as small or smaller: bugfix 2-4 lines against 8-13; feature 23-32 against 23-39.
+  - On data, Hank left a script in the work folder in both runs (`compute_summary.py`, `analyze.py`, 2 ruff findings
+    each), where the task asked for `summary.md` and `chart.png`. opencode kept its scripts in /tmp, in a venv where it
+    installed matplotlib after pip refused the system install.
+  - Ruff E/F/W findings in the rest: Hank 2 (a long line, one in feature), opencode 2 (imports in the middle of a test
+    file).
+- GPU: at most 285 W, 61 °C.
+
+What it does not show:
+- **The set is saturated.** Both passed every task, so this measures neither agent where the model goes wrong. That is
+  where Hank's guards act: the stall pause, the reply cap, the check feedback, a pause instead of a failure. The harder
+  tasks and a weaker model (spark-x2.6 with its reasoning off passed 3/6 with Hank) would.
+- **Hank's contract is not opencode's.** The hidden checks, their feedback, the sandbox and the row per run came from
+  `bench/other.py` (about 150 lines). What it lacks, and Hank has: the report for the reviewer, the pause with a
+  question, the foreman's token count, per-task lessons.
+
 ## The A/B: the paid foreman alone, with Hank, with a Haiku subagent (2026-12-03/04)
 
 The question: does handing work to Hank save the paid foreman tokens, and against what? `bench/ab.py` runs Claude
