@@ -1043,6 +1043,31 @@ what would adding a new read-only tool touch?"
   calls and output compare better than input.
 - **The next measure:** the issue's own, on the next real task: the foreman's input with a brief and without.
 
+## The foreman with a brief and without (task 27, 2026-12-07)
+
+Issue #18 asked for a measure: the foreman's tokens to write a spec, with a `hank brief` map and without one. The
+task was real: bring docs/DESIGN.md's "Integrations" and "Package layout" sections in line with the code. They named
+files, commands, options and MCP tools that do not exist.
+
+**The measure.** Two Opus 5.5 subagents got the same instructions, each in a fresh context:
+- **A** read the project itself.
+- **B** also got the map that Qwen4 wrote with `hank brief`: 42 steps, 1.2 minutes, $0.015. The map found the stale
+  claims with their lines. One reading in it was wrong: it gave the brief's prompt to prompt.md.
+
+| foreman | calls | input read | output | minutes |
+|---|---|---|---|---|
+| A, without the map | 23 | 1.36M | 26k | 3.7 |
+| B, with the map | 18 | 0.97M | 19k | 2.8 |
+| B less A | -22% | **-29%** | -25% | -24% |
+
+- **The specs:** of equal quality. Both found the same stale claims, and each had a detail the other missed. Both
+  tried their checks on a corrected copy of the file.
+- **The minutes:** counting the brief, B took 4.0 minutes to A's 3.7.
+- **The build:** Hank on Qwen4 ran B's spec in 14 steps, 0.5 minutes and $0.004, with both checks green. The
+  foreman reworded two comments.
+- **The limit:** one task, a small one, on a repo the foreman knows. A larger task or an unknown repo is where a map
+  should save more, and that is still to measure.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`

@@ -376,42 +376,49 @@ did other work in the same window, but it makes "is delegating worth it?" a numb
 Hank is agent-agnostic. The agent that coordinates ("the foreman") can be Claude Code, OpenAI Codex CLI, Gemini CLI,
 Cursor, OpenCode, GitHub Copilot, Cline, Aider... Three layers, from universal to convenient:
 
-1. **CLI** (`hank run|resume|report|list|lesson|cost`): works with any agent that can run shell commands.
+1. **CLI** (`hank run|brief|resume|say|verdict|report|status|watch|list|lesson|stats|cost|doctor|mcp`): works with any
+   agent that can run shell commands.
    Reports go to stdout; exit codes signal done (0), paused for the foreman (3: a question, out of steps, a
    stall, a server error), failure (1).
 2. **Agent Skill** (`skills/handy-hank/SKILL.md`, the open Agent Skills standard): one file that teaches the foreman
    when to delegate, how to write specs and the 3-5 calls workflow. Frontmatter uses only `name` and `description`
    for maximum portability; the body is agent-neutral ("you, the foreman"), never Claude-specific.
-3. **MCP server** (`hank mcp`, stdio JSON-RPC, no external deps): tools `hank_run`, `hank_status`, `hank_answer`,
-   `hank_lesson`, `hank_cost`. Runs are started detached so MCP calls return immediately.
+3. **MCP server** (`hank mcp`, stdio JSON-RPC, no external deps): tools `hank_run`, `hank_brief`, `hank_status`,
+   `hank_wait`, `hank_report`, `hank_resume`, `hank_say`, `hank_verdict`, `hank_lesson`. `hank_run`, `hank_brief` and
+   `hank_resume` start the run with `--background`, so those calls return at once; `hank_wait` waits up to `seconds`
+   (default 50), then returns the status.
 
-`hank init --agent <claude|codex|gemini|cursor|opencode|copilot|generic> [--scope user|project]` installs the skill in
-the agent's skill directory and prints (or writes, with `--write`) the MCP configuration snippet for that agent.
-Paths and formats per agent live in one table in `integrations.py`, each verified against the agent's docs.
+Packaged extras: the plugin in `.claude-plugin/` (`plugin.json` + `marketplace.json`) installs in Claude Code, Codex
+CLI and GitHub Copilot CLI; `gemini-extension.json` is the Gemini CLI extension; OpenCode takes a copy of the skill
+and `hank mcp` in its config.
 
-Packaged extras: a Claude Code plugin (`.claude-plugin/plugin.json` + marketplace manifest) and a Gemini CLI
-extension manifest, both pointing to the same skill and MCP server.
-
-The cost ledger reads the foreman's own session logs where the format is known (Claude Code `~/.claude/projects`,
-Codex `~/.codex/sessions`); other agents can report their usage manually (`hank cost --foreman-tokens N`).
+The cost ledger reads Claude Code's session logs (`~/.claude/projects`); Codex's session logs are not built yet
+(docs/ROADMAP.md item 4).
 
 ## Package layout
 
 ```
 src/handyhank/
-  cli.py        # argparse CLI: run, resume, say, verdict, report, status, watch, list, lesson, stats, cost
-  history.py    # track record, report card and adaptive autonomy
+  cli.py        # CLI: run, brief, resume, say, verdict, report, status, watch, list, lesson, stats, cost, doctor, mcp
   config.py     # config loading: package defaults + ~/.config/handyhank/config.yml
-  sandbox/      # backends: srt, bwrap, seatbelt, container, off
-  tools.py      # tool implementations + JSON schemas
-  agent.py      # loop, segments/checkpoints, pause/resume, checks gate
+  default_config.yml # the package defaults
+  models.py     # model profiles, server probes
+  run.py        # a run's state, log and inbox under the runs folder
+  sandbox.py    # bubblewrap on Linux, sandbox-exec (Seatbelt) on macOS, none when the config sets `sandbox: false`
+  tools.py      # tool implementations + review guards
+  toolkit.py    # the @tool decorator: JSON schemas built from the signatures, the tools picked by topic
+  agent.py      # loop, segments, pause/resume, checks gate
   report.py     # report rendering
-  stats.py      # per-run numbers (hank stats) and the foreman-side cost ledger (hank cost)
-  integrations.py # per-agent install paths and MCP config snippets (hank init)
-  mcp_server.py # minimal MCP stdio server (no external deps)
+  stats.py      # per-run numbers and the report card (hank stats --card), the foreman-side cost ledger (hank cost)
+  stall.py      # stall detection
+  doctor.py     # `hank doctor`
+  secrets.py    # secrets masked in what the foreman reads
+  util.py       # small text helpers
+  mcp.py        # minimal MCP stdio server (no external deps)
   prompts.py    # system prompt + first message (English; `language` option for replies)
+  prompt.md     # the system prompt text that prompts.py fills in
   lib/browser.cjs, checks/web_smoke.py, lessons/*.md
 ```
 
-Dependencies: Python ≥ 3.10, PyYAML, platformdirs. Optional: Pillow (image downscaling), Node + playwright-core (browser tool),
-a sandbox backend (srt on any OS, or bubblewrap on Linux, Seatbelt on macOS, Docker/Podman).
+Dependencies: Python ≥ 3.10, PyYAML. Optional: Pillow (image downscaling), Node + playwright-core (browser tool).
+The sandbox needs bubblewrap on Linux; sandbox-exec ships with macOS.

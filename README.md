@@ -307,6 +307,10 @@ accepted, so you open only lines that exist and a wrong map is caught there. A m
 not a guarantee: trust a citation once you have opened the lines it names. `hank report <id>` shows the map again, and
 a paused brief resumes with `hank resume` like any run.
 
+Measured on one real task (writing the spec that brought a design doc in line with the code): with a brief, the
+foreman read 29% fewer input tokens and wrote 25% fewer output tokens, for a spec of the same quality; the brief cost
+1.2 minutes of the worker. Details: [EVIDENCE](docs/EVIDENCE.md), "The foreman with a brief and without".
+
 ## Using Hank from your coding agent
 
 Install Hank first (see the Quickstart). The plugin then gives your agent two things: the skill, which says when to
