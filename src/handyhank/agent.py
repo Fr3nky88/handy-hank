@@ -27,6 +27,10 @@ from .util import cut
 EXPLORE = {"read_file", "grep", "web_fetch", "web_search", "view_image"}  # read-only: count towards the block
 
 NEUTRAL = {"bash_output", "update_plan"}  # neither exploring nor progress
+ALIASES = {  # other agents' parameter names (Claude Code's, opencode's), which models learned: taken as Hank's
+    "file_path": "path", "filePath": "path", "old_string": "old", "oldString": "old", "old_str": "old",
+    "new_string": "new", "newString": "new", "new_str": "new",
+}  # fmt: skip
 BLOCKED = (
     "HARNESS: BLOCKED: {n} steps without a change to the work's files: the result of this call is withheld. "
     "Make the change the task needs with edit_file or write_file; if the work is done, call finish (it runs the "
@@ -222,7 +226,9 @@ class Agent:
         if not self.model["vision"]:
             self.tools.pop("view_image")
         self.schemas = [schema(f) for f in self.tools.values()]
-        self.required = {s["function"]["name"]: s["function"]["parameters"].get("required", []) for s in self.schemas}
+        params = {s["function"]["name"]: s["function"]["parameters"] for s in self.schemas}
+        self.required = {n: p.get("required", []) for n, p in params.items()}
+        self.params = {n: set(p.get("properties", {})) for n, p in params.items()}
         self.images: list = []
         self.st["model"] = f"{self.model['name']} ({self.model['model']}, {self.model['profile']})"
 
@@ -303,10 +309,15 @@ class Agent:
             return BLOCKED.format(n=self.st["since_progress"])
         if name not in self.tools:
             return f"ERROR: unknown tool '{name}'"
+        params, args = self.params[name], dict(args)
+        for k in [k for k in args if k not in params and ALIASES.get(k) in params and ALIASES[k] not in args]:
+            args[ALIASES[k]] = args.pop(k)
         missing = [p for p in self.required[name] if p not in args]
         if missing:
             need = ", ".join(self.required[name])
-            return f"ERROR: {name} is missing {', '.join(missing)}; call it again with {need}."
+            unknown = [k for k in args if k not in params]
+            known = f" It takes no {', '.join(unknown)}." if unknown else ""
+            return f"ERROR: {name} is missing {', '.join(missing)}; call it again with {need}.{known}"
         try:
             return self.tools[name](**args)
         except (Pause, Finished):

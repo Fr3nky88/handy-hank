@@ -2,6 +2,7 @@
 
 import json
 import types
+from pathlib import Path
 
 import pytest
 from conftest import call, hank, reply
@@ -77,6 +78,22 @@ def test_a_call_missing_a_required_argument_is_explained(tmp_path, fake, spec):
     ]
     assert hank(tmp_path, url, "run", spec).returncode == 0
     assert "edit_file is missing path; call it again with path, old, new." in seen[1]["messages"][-1]["content"]
+
+
+def test_other_agents_parameter_names_are_taken(tmp_path, fake, spec):
+    """Qwen4 sent Claude Code's old_string and new_string to edit_file 14 times in task 25, also after a note."""
+    script, seen, _, url = fake
+    Path(spec).parent.joinpath("repo", "hello.txt").write_text("ho\n")
+    script += [
+        reply([call("edit_file", file_path="hello.txt", old_string="ho", new_string="hi")]),  # Claude Code's names
+        reply([call("edit_file", path="hello.txt", oldString="hi", newString="hi there")]),  # opencode's
+        reply([call("edit_file", path="hello.txt", old_text="hi", new="x")]),  # a name no agent uses
+        reply([call("finish", summary="ok")]),
+    ]
+    assert hank(tmp_path, url, "run", spec).returncode == 0
+    assert Path(spec).parent.joinpath("repo", "hello.txt").read_text() == "hi there\n"
+    error = "edit_file is missing old; call it again with path, old, new. It takes no old_text."
+    assert error in seen[3]["messages"][-1]["content"]
 
 
 @pytest.mark.parametrize("sandbox", [True, False])
