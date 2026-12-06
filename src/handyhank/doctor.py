@@ -469,7 +469,7 @@ def model_checks(m):
         yield tag(_effort(m, body, data, reasoning["value"]))
         yield tag(_send_reasoning(m, body, reasoning["value"]))
         yield tag(_vision(m))
-        served = models.served(m["url"], m["model"])
+        served = models.served(m["url"], m["model"], m.get("api_key_env"))
     yield tag(_context(m, data is not None, served))
     yield tag(_quantization(served))
 

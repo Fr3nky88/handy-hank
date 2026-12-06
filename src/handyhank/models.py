@@ -65,27 +65,54 @@ def limits(m, spec):
 
 ASSUMED = set()  # (url, model) pairs whose context size had to be assumed
 
+CONTEXT_KEYS = ("context_length", "context_window", "max_model_len", "max_input_tokens", "top_provider.context_length")
 
-def served(url, model):
-    """What the server reports about the loaded model (LM Studio, llama.cpp, Ollama, vLLM): one table row per
-    server, tried in order; returns {"context": int or None, "quantization": str or None}. Not cached."""
+
+def _auth(key_env):
+    """The Authorization header for a model whose api_key_env is `key_env` (none when it is not set)."""
+    if key_env and os.environ.get(key_env):
+        return {"Authorization": f"Bearer {os.environ[key_env]}"}
+    return {}
+
+
+def _entry_context(entry):
+    """The first number among CONTEXT_KEYS in a model-list entry (a dotted path walks nested dicts)."""
+    for key in CONTEXT_KEYS:
+        value = entry
+        for part in key.split("."):
+            if not isinstance(value, dict):
+                break
+            value = value.get(part)
+        else:
+            if isinstance(value, (int, float)):
+                return int(value)
+    return None
+
+
+def served(url, model, key_env=None):
+    """What the server reports about the loaded model (one table row per server, tried in order); returns
+    {"context": int or None, "quantization": str or None}. Not cached."""
     base = url.split("/v1/")[0]
 
     def lm_studio():
-        with urllib.request.urlopen(f"{base}/api/v0/models/{model}", timeout=5) as r:
+        req = urllib.request.Request(f"{base}/api/v0/models/{model}", headers=_auth(key_env))
+        with urllib.request.urlopen(req, timeout=5) as r:
             data = json.load(r)
         context = int(data["loaded_context_length"]) if data.get("loaded_context_length") is not None else None
         quant = str(data["quantization"]) if data.get("quantization") else None
         return context, quant
 
     def llama_cpp():
-        with urllib.request.urlopen(f"{base}/props", timeout=5) as r:
+        req = urllib.request.Request(f"{base}/props", headers=_auth(key_env))
+        with urllib.request.urlopen(req, timeout=5) as r:
             data = json.load(r)
         return int(data["default_generation_settings"]["n_ctx"]), None
 
     def ollama():
         req = urllib.request.Request(
-            f"{base}/api/show", json.dumps({"model": model}).encode(), {"Content-Type": "application/json"}
+            f"{base}/api/show",
+            json.dumps({"model": model}).encode(),
+            {"Content-Type": "application/json", **_auth(key_env)},
         )
         with urllib.request.urlopen(req, timeout=5) as r:
             data = json.load(r)
@@ -106,19 +133,29 @@ def served(url, model):
         return context, quant
 
     def vllm():
-        with urllib.request.urlopen(f"{base}/v1/models", timeout=5) as r:
+        req = urllib.request.Request(f"{base}/v1/models", headers=_auth(key_env))
+        with urllib.request.urlopen(req, timeout=5) as r:
             data = json.load(r)
         for entry in (data or {}).get("data") or []:
-            if (
-                isinstance(entry, dict)
-                and entry.get("id") == model
-                and isinstance(entry.get("max_model_len"), (int, float))
-            ):
-                return int(entry["max_model_len"]), None
+            if isinstance(entry, dict) and entry.get("id") == model:
+                context = _entry_context(entry)
+                if context is not None:
+                    return context, None
+        raise ValueError("no such model")
+
+    def litellm():
+        req = urllib.request.Request(f"{base}/model/info", headers=_auth(key_env))
+        with urllib.request.urlopen(req, timeout=5) as r:
+            data = json.load(r)
+        for entry in (data or {}).get("data") or []:
+            if isinstance(entry, dict) and entry.get("model_name") == model:
+                value = (entry.get("model_info") or {}).get("max_input_tokens")
+                if isinstance(value, (int, float)):
+                    return int(value), None
         raise ValueError("no such model")
 
     quantization = None
-    for row in (lm_studio, llama_cpp, ollama, vllm):
+    for row in (lm_studio, llama_cpp, ollama, vllm, litellm):
         try:
             context, quant = row()
         except Exception:
@@ -131,11 +168,11 @@ def served(url, model):
 
 
 @functools.cache
-def context_window(url, model, configured=None):
+def context_window(url, model, configured=None, key_env=None):
     """Tokens the model is loaded with: configured, else what the server reports, else 32k (assumed)."""
     if configured:
         return int(configured)
-    reported = served(url, model)["context"]
+    reported = served(url, model, key_env)["context"]
     if reported is None:
         ASSUMED.add((url, model))
         return 32_768
@@ -144,7 +181,9 @@ def context_window(url, model, configured=None):
 
 def reply_room(m):
     """Tokens kept free for the reply: `max_tokens`, at most a quarter of the context."""
-    return min(int(m["max_tokens"]), context_window(m["url"], m["model"], m["context_tokens"]) // 4)
+    return min(
+        int(m["max_tokens"]), context_window(m["url"], m["model"], m["context_tokens"], m.get("api_key_env")) // 4
+    )
 
 
 def headers(m):

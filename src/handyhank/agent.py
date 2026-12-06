@@ -360,6 +360,15 @@ class Agent:
         st["tokens"]["prompt"] += usage.get("prompt_tokens", 0)
         st["tokens"]["completion"] += usage.get("completion_tokens", 0)
         st["tokens"]["requests"] += 1
+        extra = {}
+        cost = usage.get("cost")
+        if isinstance(cost, (int, float)):
+            st["tokens"]["cost"] = st["tokens"].get("cost", 0.0) + cost
+            extra["cost"] = cost
+        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+        if isinstance(cached, int) and cached > 0:
+            st["tokens"]["cached"] = st["tokens"].get("cached", 0) + cached
+            extra["cached_tokens"] = cached
         choice = reply["choices"][0]
         message, secs = choice["message"], round(time.time() - t0, 1)
         calls = message.get("tool_calls") or []
@@ -370,6 +379,7 @@ class Agent:
             completion_tokens=usage.get("completion_tokens", 0),
             finish_reason=choice.get("finish_reason"),
             calls=len(calls),
+            **extra,
         )
         if secs > 180:
             self.run.event("anomaly", what="slow", detail=f"{secs} s")
@@ -509,7 +519,8 @@ class Agent:
         if self.read_inbox():
             return
         st, msgs, m = self.st, self.st["messages"], self.model
-        budget = context_window(m["url"], m["model"], m["context_tokens"]) - reply_room(m)  # compact near 90% of it
+        window = context_window(m["url"], m["model"], m["context_tokens"], m.get("api_key_env"))
+        budget = window - reply_room(m)  # compact near 90% of it
         compact(msgs, int(budget * 0.9 / st.get("tokens_per_char", TOKENS_PER_CHAR)))
         choice, t0 = self.request_reply(msgs)
         calls = choice["message"].get("tool_calls") or []
@@ -589,7 +600,7 @@ class Agent:
                 if key in ASSUMED and not st.get("context_warned"):
                     ASSUMED.discard(key)  # ask once more: LM Studio reports the size of a loaded model only, and the
                     context_window.cache_clear()  # first request loads one it had unloaded (idle TTL, JIT loading)
-                    context_window(*key)
+                    context_window(self.model["url"], self.model["model"], None, self.model.get("api_key_env"))
                     if key in ASSUMED:  # the server does not report it at all
                         detail = "the server does not report the context size; assuming 32768 tokens"
                         self.run.event("anomaly", what="context", detail=detail + ": set context_tokens")

@@ -62,6 +62,8 @@ def run_stats(d, calls=None):
         "id": Path(d).name, "title": st["spec"].get("title", ""), "model": st.get("model", ""),
         "status": st["status"], "steps": st["step"], "requests": tk["requests"],
         "tokens": tk["prompt"] + tk["completion"],  # the run's own tokens, judge apart
+        "cost": round(tk["cost"], 6) if "cost" in tk else None,
+        "cached_tokens": tk.get("cached", 0),
         "minutes": round((timed[-1]["t"] - st["started"]) / 60, 1) if timed else None,
         "prompt_per_request": round(tk["prompt"] / n), "generated_per_request": round(tk["completion"] / n),
         "median_model_s": round(statistics.median(secs), 1) if secs else None,

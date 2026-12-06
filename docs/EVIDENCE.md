@@ -903,6 +903,47 @@ instead of the work folder. Bench: the easy six and long-chain, two runs each.
 - **It never fired here.** inkling left no new pyflakes error in these tasks, so the bench shows no harm, not a gain.
   The case it was made for is task 21's: `contextlib` used without its import, with every test green.
 
+## A hosted model through a router: Qwen4-35B on OpenRouter (issue #10, 2026-12-06)
+
+The same 7 tasks of issue #20, two passes, with Hank (runner `cb3cb33`) on `qwen/qwen4-35b-a3b` through OpenRouter.
+The config set `context_tokens: 65536`, as inkling's, so the bench compares the models and not the window. The model
+reasons by default, and Hank sent nothing to change it. inkling's rows are Hank's passes of issue #20.
+
+| task | Qwen4: minutes | Qwen4: steps | Qwen4: tokens | inkling: minutes | inkling: steps | inkling: tokens |
+|---|---|---|---|---|---|---|
+| bugfix | 0.3 | 13 | 44,875 | 2.3 | 14 | 71,245 |
+| feature | 0.4 | 19 | 78,430 | 3.9 | 25 | 163,977 |
+| lint | 0.5 | 18 | 88,169 | 4.7 | 23 | 226,927 |
+| api-change | 0.2 | 12 | 40,274 | 1.8 | 13 | 64,150 |
+| data | 0.8 | 21 | 89,723 | 4.2 | 24 | 158,490 |
+| video | 0.3 | 11 | 52,614 | 2.3 | 18 | 107,756 |
+| long-chain | 1.8 | 71 | 442,439 | 14.2 | 58 | 455,310 |
+| **all 14 runs** | **4.3** | **165** | **836,524** | **33.4** | **175** | **1,247,855** |
+
+- **Both passed 14/14.**
+- **Speed:** Qwen4 was 8 times faster, with a median of 0.9 s per request against 5.1.
+- **Tokens:** Qwen4 generated 212 tokens per request against 369, and read a third less.
+- **Price:** at OpenRouter's list price of the day ($0.06 per million tokens read, $0.36 per million generated), the
+  14 runs come to about 6 cents. That is about half a cent per task, without the cache discount.
+- **Quality, about the same:**
+  - Diffs of the same size.
+  - Ruff found at most 2 problems per task.
+  - On data, Qwen4 also left a script in the work folder (`make_summary.py`), as inkling did. The habit comes from
+    Hank's approach to that task, not from the model.
+- **What it does not show:**
+  - The set is saturated for both models.
+  - The data left the machine: a hosted model is not for `private: true` tasks, and Hank refuses one there.
+
+**Task 24 taught Hank the router part.** It reads the context from the provider's model list with the key, and it
+adds up the cost and the cached tokens each reply reports. Hank built it with inkling in 2 steps, 64 steps and 83
+minutes:
+- Step 1, the context, went without help.
+- In step 2 Hank read for 14 steps without changing a file. The reading block fired, and two replies ran to the
+  reply cap (11 minutes each). A note naming the three places to edit got the code written.
+- Then it paused again, on a defect of the foreman's acceptance test: it read `hank stats --json` as one array,
+  where the command writes one JSON line per run. The foreman fixed the test and finished the review.
+- A real run on OpenRouter reported `$0.0003` for 3 requests.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`

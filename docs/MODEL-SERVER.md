@@ -26,17 +26,41 @@ then the machine. With `--json` each check names its model in "model" (none for 
 ## Context
 
 The context size comes from `context_tokens` in the config when set, else from the server — one table row per server,
-tried in order, stopping at the first that reports a context:
+tried in order, stopping at the first that reports a context. Every request carries the model's API key (the
+variable named by `api_key_env`) when it is set: routers and hosted providers answer only with it.
 
 | Server | Where it is read |
 | --- | --- |
 | LM Studio | GET /api/v0/models/<id> `loaded_context_length` (a loaded model only) |
 | llama.cpp | GET /props `default_generation_settings.n_ctx` |
 | Ollama | POST /api/show, `num_ctx` in `parameters`, else `model_info`'s `*.context_length` (the model's own size: Ollama may load it with less) |
-| vLLM | GET /v1/models `max_model_len` for the entry whose id is the model |
+| vLLM and routers | GET /v1/models — the entry whose id is the model; the first number among `context_length`, `context_window`, `max_model_len`, `max_input_tokens` and `top_provider.context_length` (an entry without any of them is not an answer) |
+| LiteLLM's proxy | GET /model/info — the entry whose model_name is the model; its `model_info.max_input_tokens` |
 
 Otherwise set `context_tokens` in the config. Under 32768 tokens is a warning. A configured `context_tokens` that is
 larger than what the server reports is a warning too.
+
+## Routers and hosted providers
+
+A router or a hosted provider (OpenRouter, Groq, Together, LiteLLM's proxy) is configured like any other model. `url`
+is its chat completions endpoint, and `api_key_env` names the environment variable that holds the key:
+
+```yaml
+models:
+  qwen4:
+    url: https://openrouter.ai/api/v1/chat/completions
+    model: qwen/qwen4-35b-a3b
+    api_key_env: OPENROUTER_API_KEY
+    profile: small
+```
+
+- **Context:** Hank reads it from the provider's model list, with the key (the table above). When the provider does
+  not list it, set `context_tokens`.
+- **Cost and cache:** the cost and the cached tokens the provider reports with each reply add up per run. `hank stats`
+  shows them as `cost` and `cached_tokens`, and the report puts them on the line of the model's requests.
+- **Privacy:** a task with `private: true` refuses such a model: it is not local.
+- **Measured:** Qwen4-35B through OpenRouter passed the bench's 7 tasks twice, like inkling-2-mini on this machine, in
+  an eighth of the time ([EVIDENCE](EVIDENCE.md), "A hosted model through a router").
 
 ## Thinking effort
 

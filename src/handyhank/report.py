@@ -33,7 +33,11 @@ def report(run, st):
         steps_line += f" | STEP {len(st['steps_done']) + 1} of {n}"
     if st.get("model"):
         steps_line += f" | model: {st['model']}"
-    steps_line += f" | local model: {tk['requests']} requests, {tk['prompt']} tokens read, {tk['completion']} generated"
+    steps_line += f" | {tk['requests']} model requests, {tk['prompt']} tokens read, {tk['completion']} generated"
+    if "cost" in tk:
+        steps_line += f", ${tk['cost']:.4f}"
+    if tk.get("cached"):
+        steps_line += f", {tk['cached']} read from the cache"
     lines = [
         f"# handyhank {run.id}: {st['spec'].get('title', '')}",
         f"status: {st['status']}" + (f" ({st.get('reason')})" if st.get("reason") else ""),
