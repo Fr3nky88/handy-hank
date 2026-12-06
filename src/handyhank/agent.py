@@ -15,13 +15,25 @@ import urllib.request
 from pathlib import Path
 from typing import Annotated
 
-from .config import CFG
+from .config import CFG, RUNS_DIR
 from .models import ASSUMED, STALL, context_window, headers, limits, reply_room, resolve
 from .prompts import first_message, system_prompt
 from .secrets import values as secret_values
 from .stall import diagnose, stalled, step_key
 from .toolkit import Finished, Pause, schema, tool, tools_of
-from .tools import IMAGES, Toolbox, changed_files, image_url, new_static_errors, offered, run_checks, work_state
+from .tools import (
+    IMAGES,
+    Toolbox,
+    changed_files,
+    check_hints,
+    diff_lines,
+    image_url,
+    new_static_errors,
+    offered,
+    outside_spec,
+    run_checks,
+    work_state,
+)
 from .util import cut
 
 EXPLORE = {"read_file", "grep", "web_fetch", "web_search", "view_image"}  # read-only: count towards the block
@@ -231,6 +243,7 @@ class Agent:
         self.params = {n: set(p.get("properties", {})) for n, p in params.items()}
         self.images: list = []
         self.st["model"] = f"{self.model['name']} ({self.model['model']}, {self.model['profile']})"
+        self.hints = check_hints(self.spec, self.wt, RUNS_DIR)  # the paths that point at the hidden checks
 
     # --- control tools (the work tools live in Toolbox)
     @tool
@@ -441,6 +454,12 @@ class Agent:
             self.run.log(
                 f"[{st['step']}] {round(time.time() - t0)}s {name} {json.dumps(args, ensure_ascii=False)[:300]}"
             )
+            if name == "bash" or name in EXPLORE:  # a search for the hidden checks is noted, never refused
+                text = args.get("command") if name == "bash" else json.dumps(args, ensure_ascii=False)
+                if any(hint in (text or "") for hint in self.hints):
+                    text = cut(text, 120)
+                    st.setdefault("check_searches", []).append(f"step {st['step']}, {name}: {text}")
+                    self.run.event("check_search", step=st["step"], tool=name, text=text)
             t1, restart = time.time(), False
             other = name not in NEUTRAL and name not in EXPLORE  # progress if it changed a file of the work
             before = after = None  # a read step takes no state and keeps the last one for the next
@@ -466,6 +485,12 @@ class Agent:
                 restart = self.next_step(f.summary)
                 if not restart:
                     st.update(status="done", summary=f.summary, checks=f.checks)
+                    st["notes"] = {
+                        "outside": outside_spec(self.spec, list(st["changed"])),
+                        "diff_lines": diff_lines(self.wt, st["changed"], st.get("base_commit")),
+                        "budget": limits(self.model, self.spec)["diff_budget"],
+                    }
+                    self.run.event("notes", **st["notes"])
                     msgs.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": "OK"})
                 result = "next step" if restart else "finished"
             if other:

@@ -51,6 +51,7 @@ def run_stats(d, calls=None):
     replies = [e for e in events if e["kind"] == "reply"]
     secs = [e["secs"] for e in replies]
     tk, n = st["tokens"], max(st["tokens"]["requests"], 1)
+    notes = next((e for e in reversed(events) if e["kind"] == "notes"), None)
     judge_tokens = sum(
         e.get("prompt_tokens", 0) + e.get("completion_tokens", 0) for e in events if e["kind"] == "judge"
     )
@@ -64,6 +65,9 @@ def run_stats(d, calls=None):
         "tokens": tk["prompt"] + tk["completion"],  # the run's own tokens, judge apart
         "cost": round(tk["cost"], 6) if "cost" in tk else None,
         "cached_tokens": tk.get("cached", 0),
+        "outside_files": len(notes.get("outside") or []) if notes else 0,
+        "diff_lines": notes.get("diff_lines") if notes else None,
+        "check_searches": sum(e["kind"] == "check_search" for e in events),
         "minutes": round((timed[-1]["t"] - st["started"]) / 60, 1) if timed else None,
         "prompt_per_request": round(tk["prompt"] / n), "generated_per_request": round(tk["completion"] / n),
         "median_model_s": round(statistics.median(secs), 1) if secs else None,

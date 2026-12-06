@@ -42,6 +42,12 @@ files, web, browser, vision); what is task-specific lives in lessons and checks,
   adds one after each correction (`hank lesson`).
 - **Report**: a short markdown report printed at the end (status, model summary, check results, changed files,
   local token usage). It is the only thing the foreman needs to read.
+- **Notes for the review**: three notes the run makes for free, in the report's "Notes for the review" section, in
+  `events.jsonl` and in `hank stats`. Files outside the spec: the changed files whose path, file name or folder the
+  spec never names. A diff over budget: lines added plus removed against the profile's `diff_budget` (400/800/1600
+  for small/medium/large), which a spec can set with `diff_budget:`. Searches for the checks: bash and read-only calls
+  that mention a path of the hidden checks (a check's script, its folder, Hank's runs folder where each run keeps its
+  spec). They are notes only: they never refuse finish and never pause the run.
 
 ## Judge checks
 

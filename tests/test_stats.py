@@ -69,6 +69,9 @@ def test_stats_gives_one_row_per_run_from_its_state_and_events(tmp_path):
         "tokens": 4800,  # prompt + completion, judge tokens apart
         "cost": None,  # a local server reports no cost
         "cached_tokens": 0,
+        "outside_files": 0,  # a run without a "notes" event: nothing noted
+        "diff_lines": None,
+        "check_searches": 0,
         "minutes": 4.0,  # from the start to the last event
         "prompt_per_request": 1000,
         "generated_per_request": 200,

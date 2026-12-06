@@ -77,7 +77,9 @@ sandbox, run `hank doctor`: it probes the model and checks the machine, with a f
      user whether to wait for it and resume, or to do the task yourself.
    - `hank watch <id>` follows a run.
 3. If the run is paused, reply with `hank resume <id> "your answer or instructions"`.
-4. Review what the checks cannot see: read `git diff` for scope, files the task did not ask for, and behaviour.
+4. Review what the checks cannot see: read `git diff` for scope, files the task did not ask for, and behaviour. The
+   report's "Notes for the review" lists the files outside the spec, a diff over budget and searches for the checks;
+   a spec can set its own `diff_budget`.
 5. Record your review with `hank verdict <id> pass|fail "note"` as soon as it is done: the time from the run's end
    to the verdict is the review, and `hank stats` shows its minutes and your tokens. `hank stats --card` shows each
    model's record.

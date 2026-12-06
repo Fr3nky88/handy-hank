@@ -23,6 +23,21 @@ def changed_files(st):
     return [stat.strip() or "(no tracked changes)", *new_files]
 
 
+def review_notes(st):
+    """One line per note for the foreman's review: files outside the spec, a diff over its budget, searches for
+    the hidden checks."""
+    notes = st.get("notes") or {}
+    lines = []
+    if notes.get("outside"):
+        lines.append("- files outside the spec: " + ", ".join(notes["outside"]))
+    if notes.get("diff_lines") is not None and notes["diff_lines"] > notes.get("budget", 0):
+        lines.append(f"- diff over budget: {notes['diff_lines']} lines changed, the budget is {notes['budget']}")
+    if searches := st.get("check_searches"):
+        shown = "; ".join(searches[:5]) + (f"; and {len(searches) - 5} more" if len(searches) > 5 else "")
+        lines.append("- searches for the checks: " + shown)
+    return lines
+
+
 def report(run, st):
     wt = st["wt"]
     tk = st["tokens"]
@@ -52,6 +67,8 @@ def report(run, st):
         lines += ["", "## Outputs"]
         lines += [f"- {p} (missing)" if n is None else f"- {p} ({n} bytes)" for p, n in outputs.items()]
     lines += ["", "## Changed files", *changed_files(st)]
+    if notes := review_notes(st):
+        lines += ["", "## Notes for the review", *notes]
     if st["status"] == "needs_input":
         kind = {
             "question": "QUESTION FOR THE FOREMAN",

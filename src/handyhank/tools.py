@@ -682,6 +682,83 @@ def step_checks(spec, k):
     return [*own, *spec.get("checks", [])] if k == len(steps) - 1 else own
 
 
+PATH_TOKEN = re.compile(r"[\w./-]+")
+
+
+def spec_paths(spec):
+    """The paths the spec names: its outputs, its context files, the files of every check, and the path-like tokens
+    of the goal, of every step's goal and of every check's cmd."""
+    paths, texts = set(), []
+    for step in [spec, *(spec.get("steps") or [])]:
+        for key in ("outputs", "context_files"):
+            paths.update(step.get(key) or [])
+        texts.append(step.get("goal") or "")
+        for check in step.get("checks") or []:
+            paths.update(check.get("files") or [])
+            texts.append(check.get("cmd") or "")
+    for token in PATH_TOKEN.findall(" ".join(texts)):
+        token = token.rstrip(".,")  # the end of a sentence
+        if "/" in token or re.search(r"\.\w+$", token):
+            paths.add(token)
+    return {p.rstrip("/") for p in paths if p.rstrip("/")}
+
+
+def outside_spec(spec, rels):
+    """The paths in `rels` the spec does not name: the same path, the same file name, or inside a named folder."""
+    paths = spec_paths(spec)
+    if not paths:
+        return []
+    names = {p.rsplit("/", 1)[-1] for p in paths}
+    folders = {p for p in paths if not Path(p).suffix}  # a path without an extension names a folder
+    return sorted(
+        rel
+        for rel in rels
+        if rel not in paths
+        and rel.rsplit("/", 1)[-1] not in names
+        and not any(rel.startswith(f + "/") for f in folders)
+    )
+
+
+def check_hints(spec, wt, runs_dir):
+    """The paths that point at the hidden checks: every absolute path of every check's cmd outside the project whose
+    file name has an extension (a script or a data file, never a program such as /usr/bin/python3), plus Hank's runs
+    folder, where each run keeps its spec."""
+    hints = []
+    for step in [spec, *(spec.get("steps") or [])]:
+        for check in step.get("checks") or []:
+            for token in PATH_TOKEN.findall(check.get("cmd") or ""):
+                if not token.startswith("/"):
+                    continue
+                path = Path(token.rstrip("/"))
+                if not path.suffix or str(path).startswith(str(Path(wt).resolve()) + os.sep):
+                    continue
+                hints += [str(path), path.name]
+                if len(path.parent.parts) > 2:  # not "/" or "/tmp", which any command may name
+                    hints.append(str(path.parent))
+    runs = Path(runs_dir)  # also as written with "~": its last two parts, such as handyhank/runs
+    return [*dict.fromkeys(hints), str(runs), str(Path(*runs.parts[-2:]))]
+
+
+def diff_lines(wt, changed, base):
+    """Lines added plus removed in the run's changed files; None when none could be counted, 0 for no files."""
+    total, counted = 0, False
+    for rel, digest in changed.items():
+        if digest is None:  # a file that did not exist: its current lines
+            try:
+                total += len(Path(wt, rel).read_text(errors="replace").splitlines())
+            except OSError:
+                continue
+            counted = True
+        elif base:
+            r = subprocess.run(["git", "diff", "--numstat", base, "--", rel], cwd=wt, capture_output=True, text=True)
+            if r.returncode or not r.stdout.strip():
+                continue
+            for line in r.stdout.splitlines():  # added, removed, path ("-" for a binary file)
+                total += sum(int(n) for n in line.split("\t")[:2] if n.isdigit())
+            counted = True
+    return total if counted or not changed else None
+
+
 def output_sizes(spec, wt):
     """The spec's outputs (paths relative to the project) and their sizes in bytes; None for a missing file."""
     paths = {p: Path(wt, p) for p in spec.get("outputs", [])}
