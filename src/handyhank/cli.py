@@ -1,6 +1,6 @@
 """hank — CLI for Handy Hank (argparse).
 
-Subcommands: run, resume, say, verdict, report, status, watch, list, lesson, stats, cost, doctor.
+Subcommands: run, brief, resume, say, verdict, report, status, watch, list, lesson, stats, cost, doctor.
 Exit codes: 0 done, 3 paused for the foreman (a question, out of steps, a stall, a server error), 1 failed.
 """
 
@@ -73,6 +73,35 @@ def go_background(run, st):
     null = os.open(os.devnull, os.O_RDWR)
     for fd in (0, 1, 2):
         os.dup2(null, fd)
+    guarded(run, st)
+
+
+def cmd_brief(a):
+    """`hank brief QUESTION`: a read-only run that answers with a map of the code the question involves."""
+    try:
+        model = resolve(CFG, a.model)  # before any setup: a wrong name leaves no run behind
+    except ValueError as e:
+        sys.exit(f"hank: {e}")
+    repo = os.path.abspath(os.path.expanduser(a.repo or os.getcwd()))
+    if not os.path.isdir(repo):
+        sys.exit(f"hank: {repo} is not a folder")
+    rid = time.strftime("%Y%m%d-%H%M%S-") + "brief"
+    run = Run(rid)
+    topics = detect_topics(repo)
+    model_id = re.sub(r"[^\w.-]+", "-", model["model"])
+    spec = {
+        "title": "brief: " + a.question[:80],
+        "goal": a.question,
+        "repo": repo,
+        "model": a.model,
+        "brief": True,
+        "topics": [*topics, f"profile-{model['profile']}", f"model-{model_id}"],
+    }
+    st = new_state(spec, repo, run)
+    run.log("== START", rid, "topics", spec["topics"], "directory", repo)
+    run.save(st)
+    if a.background:
+        go_background(run, st)
     guarded(run, st)
 
 
@@ -340,6 +369,12 @@ def main():
     p.add_argument("spec")
     p.add_argument("--background", action="store_true", help="print the run id at once and go on detached")
     p.set_defaults(func=cmd_run)
+    p = sub.add_parser("brief", help="read the project and answer a question with a map of the code it involves")
+    p.add_argument("question")
+    p.add_argument("--repo", metavar="DIR", help="the folder to read (default: the current folder)")
+    p.add_argument("--model", metavar="NAME", help="the model to use (default: the config's)")
+    p.add_argument("--background", action="store_true", help="print the run id at once and go on detached")
+    p.set_defaults(func=cmd_brief)
     p = sub.add_parser("resume", help="resume a task paused on a question to the foreman")
     p.add_argument("id")
     p.add_argument("--answer-file", metavar="FILE")

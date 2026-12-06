@@ -17,7 +17,7 @@ from typing import Annotated
 
 from .config import CFG, RUNS_DIR
 from .models import ASSUMED, STALL, context_window, headers, limits, reply_room, resolve
-from .prompts import first_message, system_prompt
+from .prompts import brief_first_message, brief_system_prompt, first_message, system_prompt
 from .secrets import values as secret_values
 from .stall import diagnose, stalled, step_key
 from .toolkit import Finished, Pause, schema, tool, tools_of
@@ -26,6 +26,7 @@ from .tools import (
     Toolbox,
     changed_files,
     check_hints,
+    check_map,
     diff_lines,
     image_url,
     new_static_errors,
@@ -90,14 +91,17 @@ def saved_copy_path(run, step, rel):
 
 def new_state(spec: dict, wt: str, run) -> dict:
     """Fresh run state: the task, counters and the first two messages."""
+    brief = spec.get("brief")
+    system = brief_system_prompt(wt, CFG.get("language", "en")) if brief else system_prompt(spec, wt, run.tmp)
+    first = brief_first_message(spec, wt) if brief else first_message(spec, wt)
     st = {
         "spec": spec, "wt": wt, "status": "running", "started": time.time(), "base_commit": head_commit(wt),
         "step": 0, "segment": 1, "score": 0, "no_tool": 0, "cuts": 0, "since_progress": 0, "ring": [],
         "changed": {},
         "steps_done": [], "tokens": {"prompt": 0, "completion": 0, "requests": 0},
         "messages": [
-            {"role": "system", "content": system_prompt(spec, wt, run.tmp)},
-            {"role": "user", "content": first_message(spec, wt)},
+            {"role": "system", "content": system},
+            {"role": "user", "content": first},
         ],
         "secrets": secret_values(spec),  # kept, so that a later `hank status` masks them without the variables
     }  # fmt: skip
@@ -235,8 +239,12 @@ class Agent:
         self.stall = {k: lim[k] for k in STALL}
         self.known = None
         self.tools = offered(tools_of(self.box, self), self.spec)
-        if not self.model["vision"]:
-            self.tools.pop("view_image")
+        if self.spec.get("brief"):  # a brief only reads: no tool that writes or runs commands
+            self.tools = {n: f for n, f in self.tools.items() if n in ("read_file", "grep", "answer")}
+        else:
+            self.tools.pop("answer", None)  # answer closes a brief without the checks: never in an ordinary run
+            if not self.model["vision"]:
+                self.tools.pop("view_image")
         self.schemas = [schema(f) for f in self.tools.values()]
         params = {s["function"]["name"]: s["function"]["parameters"] for s in self.schemas}
         self.required = {n: p.get("required", []) for n, p in params.items()}
@@ -276,6 +284,22 @@ class Agent:
         more = [more_paths] if isinstance(more_paths, str) else more_paths or []
         self.images.append(self.box.image_message([path, *more]))
         return "OK: image attached in the next message"
+
+    @tool
+    def answer(
+        self,
+        map: Annotated[
+            str,
+            "the map: short lines, each citing path:line or path:start-end, then the "
+            "function or class name in backticks, then what it does; what calls what; what a change would touch",
+        ],
+    ) -> str:
+        """Close a brief with the map of the code the question involves. Every citation is checked against the
+        project; a map that cites no line, or cites a line that does not exist, is refused."""
+        refusal = check_map(map, self.wt)
+        if refusal:
+            return refusal
+        raise Finished(map, "")
 
     @tool
     def finish(self, summary: Annotated[str, "at most 5 short lines: what you did, what you could not verify"]) -> str:
@@ -320,7 +344,12 @@ class Agent:
         return True
 
     def call(self, name: str, args: dict) -> str:
-        if self.max_explore is not None and name in EXPLORE and self.st["since_progress"] >= self.max_explore:
+        if (
+            not self.spec.get("brief")
+            and self.max_explore is not None
+            and name in EXPLORE
+            and self.st["since_progress"] >= self.max_explore
+        ):
             return BLOCKED.format(n=self.st["since_progress"])
         if name not in self.tools:
             return f"ERROR: unknown tool '{name}'"
@@ -352,7 +381,7 @@ class Agent:
         if st.get("plan") and st["step"] % self.plan_every == 0:
             note += "\nYOUR PLAN:\n" + st["plan"]
         n = st["since_progress"]
-        if n >= 10 and (self.max_explore is None or n < self.max_explore):
+        if not self.spec.get("brief") and n >= 10 and (self.max_explore is None or n < self.max_explore):
             text = WARNING_NONE.format(n=n) if self.max_explore is None else WARNING.format(n=n, max=self.max_explore)
             note += "\n" + text
         return note
@@ -490,9 +519,12 @@ class Agent:
                 restart = self.next_step(f.summary)
                 if not restart:
                     st.update(status="done", summary=f.summary, checks=f.checks)
+                    changed = {  # a file made and deleted again by the run is no change
+                        r: d for r, d in st["changed"].items() if d is not None or Path(self.wt, r).exists()
+                    }
                     st["notes"] = {
-                        "outside": outside_spec(self.spec, list(st["changed"])),
-                        "diff_lines": diff_lines(self.wt, st["changed"], st.get("base_commit")),
+                        "outside": outside_spec(self.spec, list(changed)),
+                        "diff_lines": diff_lines(self.wt, changed, st.get("base_commit")),
                         "budget": limits(self.model, self.spec)["diff_budget"],
                     }
                     self.run.event("notes", **st["notes"])

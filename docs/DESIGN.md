@@ -42,6 +42,13 @@ files, web, browser, vision); what is task-specific lives in lessons and checks,
   adds one after each correction (`hank lesson`).
 - **Report**: a short markdown report printed at the end (status, model summary, check results, changed files,
   local token usage). It is the only thing the foreman needs to read.
+- **Brief** (`hank brief "question"`): a read-only run for the foreman, not a task. The model gets `read_file`, `grep`
+  and a closing `answer(map)` in place of `finish` — no tool that writes or runs commands — and answers with a map of
+  the code the question involves: the files and functions with their line numbers, what calls what, what a change
+  would touch. Each `path:line` the map cites is checked against the project before `answer` accepts it (the file
+  exists, the lines are within it, a name in backticks right after a citation occurs in the cited lines), so the
+  foreman opens only lines that exist and a wrong map is caught there. The accepted map is the run's summary; a brief
+  never blocks reading and never warns about steps without a change, since it has no change to make.
 - **Notes for the review**: three notes the run makes for free, in the report's "Notes for the review" section, in
   `events.jsonl` and in `hank stats`. Files outside the spec: the changed files whose path, file name or folder the
   spec never names. A diff over budget: lines added plus removed against the profile's `diff_budget` (400/800/1600

@@ -66,7 +66,8 @@ def report(run, st):
     if outputs := output_sizes(st["spec"], wt):
         lines += ["", "## Outputs"]
         lines += [f"- {p} (missing)" if n is None else f"- {p} ({n} bytes)" for p, n in outputs.items()]
-    lines += ["", "## Changed files", *changed_files(st)]
+    if not st["spec"].get("brief"):  # a brief changes nothing: the folder's own edits are not its work
+        lines += ["", "## Changed files", *changed_files(st)]
     if notes := review_notes(st):
         lines += ["", "## Notes for the review", *notes]
     if st["status"] == "needs_input":

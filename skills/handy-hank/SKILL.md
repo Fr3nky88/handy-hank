@@ -33,6 +33,11 @@ result passed the same hidden checks, delegated or not (docs/EVIDENCE.md, "The A
 Before the first run on a machine, after a change of model or server, or when a run pauses on a server error or the
 sandbox, run `hank doctor`: it probes the model and checks the machine, with a fix for each problem.
 
+Before writing a spec on code you have not read, ask `hank brief "question"`: the local model reads the project in a
+read-only run and answers with a map of the code it involves — the files and functions with their line numbers, what
+calls what, what a change would touch. Then open only the lines the map cites. A map is a model's reading, so trust a
+citation once you have opened it.
+
 1. Write the spec in YAML, outside the work folder:
 
    ```yaml

@@ -38,6 +38,15 @@ TOOLS = {
         {"spec": {"type": "string", "description": "the task spec in YAML: title, repo, goal, checks..."}},
         ["spec"],
     ),
+    "hank_brief": tool(
+        "Ask Hank to read a project and answer a question with a map of the code it involves (files, functions, "
+        "line numbers); returns the run id at once. Follow it with hank_wait, then hank_report.",
+        {
+            "question": {"type": "string", "description": "the question about the project"},
+            "repo": {"type": "string", "description": "the folder to read (default: the current folder)"},
+        },
+        ["question"],
+    ),
     "hank_status": tool("A run's state now: status, steps, tokens, last steps, its question if paused.", ID, ["id"]),
     "hank_wait": tool(
         "Wait while the run works, at most `seconds`, then return its status (done, needs_input with a question...).",
@@ -97,9 +106,15 @@ def run(spec):
     return hank("run", "--background", path)
 
 
+def brief(question, repo=None):
+    return hank("brief", "--background", question, *(["--repo", repo] if repo else []))
+
+
 def call(name, a):
     if name == "hank_run":
         return run(a["spec"])
+    if name == "hank_brief":
+        return brief(a["question"], a.get("repo"))
     if name == "hank_wait":
         return wait(a["id"], a.get("seconds", 50))
     if name == "hank_resume":

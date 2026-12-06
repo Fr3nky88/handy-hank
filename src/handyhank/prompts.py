@@ -61,15 +61,49 @@ def system_prompt(spec, wt, rt):
     )
 
 
+BRIEF_PROMPT = """You are a reader, not a worker: the foreman asks you a question about a project and you answer with a
+map of the code it involves. You only read: you have read_file and grep, and you close with answer(map). You change
+no file and run no command.
+Project directory: {wt} (relative paths are relative to this).
+How to work:
+- Read the question, then find the files and functions involved: start from the project's file list, search with
+grep, read only the parts you need with read_file.
+- Answer with a map: short lines, each citing path:line or path:start-end, then the function or class name in
+backticks, then what it does or why it matters; then what calls what; then what a change would touch; then what you
+could not find.
+- Every citation is checked against the project before the map is accepted: the file must exist, the lines must be
+within it, and a name in backticks right after a citation must be found within the cited lines (a few lines of slack
+either side). Cite only what you have read.
+- Close with answer(map) when the map is complete. Write it in {language}."""
+
+
+def brief_system_prompt(wt, language="en"):
+    """The system prompt of a brief: reading only, answering with a map (no lessons, no terminal)."""
+    return BRIEF_PROMPT.format(wt=wt, language=language)
+
+
+def project_files(wt):
+    """The project's file list and its source ("git" or "folder"), for the first message of a run or a brief."""
+    r = subprocess.run(["git", "ls-files"], cwd=wt, capture_output=True, text=True)
+    files, source = (r.stdout, "git") if r.returncode == 0 else ("\n".join(islice(folder_files(wt), 1000)), "folder")
+    files = "\n".join(f for f in files.splitlines() if not f.startswith(("node_modules/", ".mvn/")))
+    return files, source
+
+
+def brief_first_message(spec, wt):
+    """The first message of a brief: the question, then the project's file list."""
+    msg = "QUESTION: " + (spec.get("goal") or "").strip()
+    files, source = project_files(wt)
+    return msg + (f"\n\nPROJECT FILES ({source}):\n" + cut(files, 6000) if files.strip() else "")
+
+
 def bullets(title, items):
     """A titled list, one item per line ("" without items)."""
     return f"\n\n{title}:\n" + "\n".join("- " + i for i in items) if items else ""
 
 
 def first_message(spec, wt, done=()):
-    r = subprocess.run(["git", "ls-files"], cwd=wt, capture_output=True, text=True)
-    files, source = (r.stdout, "git") if r.returncode == 0 else ("\n".join(islice(folder_files(wt), 1000)), "folder")
-    files = "\n".join(f for f in files.splitlines() if not f.startswith(("node_modules/", ".mvn/")))
+    files, source = project_files(wt)
     msg = "TASK: " + spec.get("title", "") + "\n\n" + (spec.get("goal") or "").strip()
     steps, k = spec.get("steps") or [], len(done)
     if steps:  # one step at a time: the finished ones by their summaries, the later ones by their first line

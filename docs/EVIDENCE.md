@@ -989,6 +989,60 @@ no `context_tokens`, so the 1M context came from the provider's list.
   - **Over budget:** only long-chain, at 411 and 451 lines against the small profile's 400.
 - **No time cost:** the notes run once at finish, and the search test runs once per call.
 
+## A bigger task in one spec: `hank brief`, built by Qwen4 (task 26, 2026-12-07)
+
+Issue #18. `hank brief "question"` is a read-only run. The model gets `read_file`, `grep` and `answer(map)`, and
+answers with a map of the code a question involves. Each `path:line` the map cites is checked against the project
+before the map is accepted.
+
+**The trial.** The owner asked whether we delegate too little. So this task went to Hank as one spec, with no steps:
+- **The spec** said what the command does and where the code is, not which functions to write. Task 25's spec named
+  each function and its rule.
+- **The limits** were the large profile's: 200 steps, no reading block, a budget of 1600 lines. Qwen4 kept the
+  small profile's working method.
+
+**The build.**
+- **The run:** 188 steps, 19.7 minutes, **$0.13**. 97% of the 12.5M tokens read came from the provider's cache.
+- **The design is Hank's:** the command builds its spec in memory and goes the way of `hank run`, and a `brief` flag
+  picks the prompts, the tools and the guards.
+- **The foreman's own test cost the most.** One acceptance test could not pass: it read a model request that never
+  happens. Before the command existed, the test stopped earlier, at the exit code, so the foreman did not see it. Hank
+  spent steps 94 to 151 on it, 38% of the first run, then paused on a stall.
+- **The review found three defects the tests missed:**
+  - `answer` was offered in ordinary runs too, where it would close a task without the checks;
+  - the name check looked at the name's definition, not at the cited lines, so a call site was refused, and a name
+    missing from the file crashed the check;
+  - a line outside the file read `app.py:99-`.
+
+  They went back to Hank as a list, with a test for each, and it fixed them in 37 steps.
+- **The foreman's touch-ups:**
+  - a name belongs to the citation it follows;
+  - each cited file is read once;
+  - the question is the run's title;
+  - a brief's report lists no changed files.
+
+  Also from this run: a file made and deleted again is no longer noted as outside the spec.
+
+**A brief on this repo.** Qwen4 got the question "Where does Hank decide which tools a run offers to the model, and
+what would adding a new read-only tool touch?"
+- **The run:** 40 steps, 0.7 minutes, **$0.011**.
+- **The map:** 780 words with 53 citations, all checked. It was right on every point the foreman knows.
+- **Stale docs:** it also found that the package layout in docs/DESIGN.md names files that do not exist.
+
+**The foreman, from its session log** (`hank cost`, from the owner's choice of the task to the end of the review):
+
+| task | the spec | interventions | foreman calls | output tokens | input read |
+|---|---|---|---|---|---|
+| 25 | 2 steps, each function named | 3 | 100 | 77k | 17.1M |
+| 26 | one spec, behavior and places | 1 | 62 | 62k | 9.0M |
+
+- **What the windows hold:**
+  - task 25's: a fix to Hank (`572726e`) and two bench runs;
+  - task 26's: the live brief and the touch-ups.
+- **Input per call:** each call re-reads the session, about 170k tokens then and 140k now, after a compaction. So
+  calls and output compare better than input.
+- **The next measure:** the issue's own, on the next real task: the foreman's input with a brief and without.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`

@@ -138,3 +138,18 @@ def test_searches_for_the_hidden_checks_are_noted(tmp_path, fake, spec):
     for part in ("step 1, bash: ls ", "step 2, bash: ls check.sh", "step 3, bash: ls "):  # a long tmp path is cut
         assert part in line, line
     assert stats_row(tmp_path)["check_searches"] == 3
+
+
+def test_a_file_made_and_deleted_is_no_change(tmp_path, fake, spec):
+    script, _, _, url = fake
+    script += [
+        step("write_file", path="hello.txt", content="hi\n"),
+        step("write_file", path="dbg.py", content="x = 1\n"),  # a debug script...
+        step("bash", command="rm dbg.py"),  # ...deleted before finish
+        FINISH,
+    ]
+    r = hank(tmp_path, url, "run", spec)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "outside the spec" not in r.stdout, r.stdout
+    (note,) = [e for e in events(tmp_path) if e["kind"] == "notes"]
+    assert (note["outside"], note["diff_lines"]) == ([], 1)

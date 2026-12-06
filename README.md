@@ -86,6 +86,7 @@ What the foreman reads at the end, from a real run of the small model on one RX 
 - Guards by effect — a step is progress only when it changed the content of a file of the work; after 12 steps without one (small profile) reads are blocked and a command's output is withheld; a bash command that puts files the run changed back to an older version (committed, or as at the run's start) is named in its result, and their content from before is saved under the run's tmp (hank-saved) to copy back; after each edit_file or write_file the project's own formatter runs on the file.
 - Lessons per topic, profile and model — short facts injected into the system prompt; `hank lesson` adds one after each correction.
 - Judge checks — for results only a viewer can verify (a chart is readable): a fresh request to the worker's or another model with criteria and files.
+- Briefs — `hank brief "question"`: a read-only run answers with a map of the code involved (files, functions, line numbers), each citation checked against the project, so the foreman opens only the lines it cites.
 - Run history — every run recorded in its own folder (state, events, log); `hank stats` numbers per run, `--card` report card, `hank cost` foreman-side token ledger.
 - Agent-agnostic — the CLI works with any agent that can run shell commands; an Agent Skill teaches the foreman when to delegate and how to write specs.
 
@@ -282,6 +283,7 @@ checks: [{name: all-tests, cmd: python3 -m unittest -q}]   # run when the last s
 | Command | What it does |
 |---|---|
 | `hank run spec.yml [--background]` | Start a task; prints the report at the end, or with `--background` the run id at once while the run goes on detached |
+| `hank brief "question" [--repo DIR] [--model NAME] [--background]` | Read the project and answer with a map of the code the question involves (files, functions, line numbers); a read-only run, so the foreman opens only the lines the map cites. See [When to ask for a brief](#when-to-ask-for-a-brief) |
 | `hank resume <id> [answer]` | Resume a task paused on a question (or with `--answer-file FILE`); `--background` as for run |
 | `hank say <id> [text]` | Queue a note for a running task, or `--stop` to stop it (a resumable pause); refused once the run has ended |
 | `hank verdict <id> pass\|fail [note]` | Record the foreman's verdict on a run after reviewing it |
@@ -294,6 +296,16 @@ checks: [{name: all-tests, cmd: python3 -m unittest -q}]   # run when the last s
 | `hank cost [--since SINCE] [--until UNTIL] [--json] [paths...]` | Token usage in the foreman's session logs (each API call once); defaults to the newest Claude Code session of the current folder |
 | `hank doctor [--model NAME \| --all] [--json]` | Check the setup: probe the model live — does it answer, call tools, where its reasoning comes back, the time to the first token and the tokens per second after it (one streamed request), the request field that makes the model think less, whether the chat template renders the reasoning sent back (send_reasoning), whether the server accepts images (vision) and the quantization the server reports — then the machine (the sandbox, ffmpeg, OpenSCAD, Node, playwright-core, Pillow, the web search backend); `--all` checks every configured model first; a fix for each problem, never a config change; exit code 1 when a check fails. See [Model server setup](https://github.com/Fr3nky88/handy-hank/blob/main/docs/MODEL-SERVER.md) |
 | `hank mcp` | An MCP server on stdio over these commands, for agents that call tools (see "Using Hank from your coding agent") |
+
+### When to ask for a brief
+
+Before you write a spec on code you have not read, ask `hank brief "question"` instead of reading the project
+yourself. The local model reads it in a read-only run (it can only `read_file` and `grep`, never change a file or run
+a command) and answers with a compact map: the files and functions involved with their line numbers, what calls what,
+and what a change would touch. Every `path:line` the map cites is checked against the project before the map is
+accepted, so you open only lines that exist and a wrong map is caught there. A map is a model's reading of the code,
+not a guarantee: trust a citation once you have opened the lines it names. `hank report <id>` shows the map again, and
+a paused brief resumes with `hank resume` like any run.
 
 ## Using Hank from your coding agent
 

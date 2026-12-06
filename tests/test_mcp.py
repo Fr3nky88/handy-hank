@@ -15,7 +15,7 @@ from conftest import call, reply
 LEGACY = "2025-11-25"  # the last revision with the initialize handshake
 MODERN = "2026-07-28"  # the current revision: no handshake
 META = {"io.modelcontextprotocol/protocolVersion": MODERN, "io.modelcontextprotocol/clientCapabilities": {}}
-TOOLS = {f"hank_{t}" for t in ("run", "status", "wait", "report", "resume", "say", "verdict", "lesson")}
+TOOLS = {f"hank_{t}" for t in ("run", "brief", "status", "wait", "report", "resume", "say", "verdict", "lesson")}
 
 
 @pytest.fixture

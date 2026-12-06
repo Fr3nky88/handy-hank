@@ -799,6 +799,56 @@ def outline(path, cap=100):
     return "\n".join(f"{i}: {lines[i - 1].strip()}" for i in nums[:cap])
 
 
+CITATION = re.compile(r"([\w./-]+\.\w+):(\d+)(?:-(\d+))?")
+NAME = re.compile(r"`([\w.]+)`")
+SLACK = 3  # lines of slack either side of a citation for a name to be found in
+
+
+def name_line(lines, name):
+    """Where a name is in a file's lines: the line of its definition (def or class), else of its first occurrence;
+    None."""
+    found = [i for i, line in enumerate(lines, 1) if name in line]
+    defined = [i for i in found if re.search(rf"\b(def|class)\s+{re.escape(name)}\b", lines[i - 1])]
+    return (defined or found or [None])[0]
+
+
+def check_map(map_text, wt):
+    """Check a brief's map against the project: "" when every citation is good, else the refusal listing each bad
+    citation. A name in backticks right after a citation (before the next one) must occur in the cited lines, with
+    SLACK lines either side; when it does not, the refusal says where it is in the file (its def or class line, else
+    its first occurrence), or that it is not in the file at all."""
+    bad, cited = [], False
+    for line in map_text.splitlines():
+        found = list(CITATION.finditer(line))
+        for k, m in enumerate(found):
+            cited = True
+            rel, start = m.group(1), int(m.group(2))
+            end = int(m.group(3) or start)
+            cite = f"{rel}:{start}" if end == start else f"{rel}:{start}-{end}"
+            try:
+                lines = Path(wt, rel).read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:  # no such file, or a folder
+                bad.append(f"{cite} no such file")
+                continue
+            if not 1 <= start <= end <= len(lines):
+                bad.append(f"{cite} outside the file ({len(lines)} lines)")
+                continue
+            name = NAME.search(line, m.end(), found[k + 1].start() if k + 1 < len(found) else len(line))
+            if name and not any(name[1] in ln for ln in lines[max(0, start - SLACK - 1) : end + SLACK]):
+                where = name_line(lines, name[1])
+                at = f"it is at {rel}:{where}" if where else f"it is not in {rel}"
+                bad.append(f"{cite} `{name[1]}` is not in those lines ({at})")
+    if not cited:
+        return "ANSWER REFUSED: the map cites no line (path:line or path:start-end). Cite what you read, then answer."
+    if bad:
+        return (
+            "ANSWER REFUSED: these citations do not check against the project:\n"
+            + "\n".join(bad)
+            + ("\nFix them, then answer again.")
+        )
+    return ""
+
+
 def outlines(paths, wt):
     """The outlines of the first 3 files, to end a cut read with, so the model reads only the part it needs."""
     hint = "(read the part you need with sed -n A,Bp or read_file with a range)"
