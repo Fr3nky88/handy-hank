@@ -1150,8 +1150,30 @@ In all, with Hank the foreman generated 51% fewer output tokens (44,863 to 21,78
 
 Changes made from it: a brief's last map is fixed once more and then delivered with the citations that do not check
 flagged (DESIGN.md, "Brief"); a model entry in the config can set its profile's knobs, such as `max_steps`; the A/B's
-Hank arm gets the skill users get (`skills/handy-hank/SKILL.md`) instead of the short guide. The limit: two runs per
-cell, on two tasks.
+Hank arm gets the skill users get (`skills/handy-hank/SKILL.md`) instead of the short guide.
+
+**Again, with those changes** (sqlite-extras only, Hank `aee93d2`, Qwen4 with `max_steps: 100`):
+
+| arm | passed | Opus output tokens | Opus input tokens | turns | minutes |
+|---|---|---|---|---|---|
+| alone | 2/2 | 18,174 / 18,566 | 864k / 1.17M | 20 / 25 | 3.3 / 3.2 |
+| Hank | 2/2 | 11,018 / 19,598 | 888k / 1.52M | 15 / 24 | about 10 / 8.3 |
+
+- **Quality matched:** every cell passed. With the skill the foreman checked more. Once it wrote its own acceptance
+  script before the spec; it tried bulk and found the list that SQLite cannot bind.
+- **The saving shrank:** output -17% (36,740 to 30,616), input +18% (2.04M to 2.41M), Claude Code's cost figure -8%.
+  One Hank cell cost more than Opus alone.
+- **No brief:** the skill asks for one on code the foreman has not read, but neither foreman asked. With the short
+  guide, whose first step was the brief, both did.
+- **Hank did not finish either run.** Its code was close; its new tests expected the wrong values (a list where
+  SQLite holds JSON text, a string id). It stalled at step 97 and ran out of 100 steps: more steps did not help. The
+  foreman fixed the tests, and once the docs too.
+- **A session that does not end:** one foreman set a 30-minute wake-up timer while Hank ran, and its `claude -p`
+  stayed open after its result until it was ended by hand (the minutes above leave that out). `bench/ab.py` now
+  refuses `ScheduleWakeup` and `CronCreate`.
+
+Over the four Hank cells on sqlite-extras, each against the Opus-alone cell of the same run, the foreman's cost ran
+from 48% below to 2% above, and the less the foreman checked, the less it spent. The limit: two runs per cell, on one real task.
 
 ## Judge checks (task 14)
 

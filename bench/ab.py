@@ -125,7 +125,8 @@ def session(cell, prompt, model, budget, deny, home_work=False, resume=None, ext
     cmd = ["claude", "-p", prompt, "--model", model, "--output-format", "stream-json", "--verbose"]
     cmd += ["--permission-mode", "bypassPermissions", "--max-budget-usd", str(budget), "--strict-mcp-config"]
     cmd += ["--resume", resume, "--fork-session"] if resume else []
-    cmd += ["--disallowedTools", "WebSearch", "WebFetch", *deny]
+    # a wake-up timer keeps a -p session open after its result (2026-12-07: one waited 30 minutes for one)
+    cmd += ["--disallowedTools", "WebSearch", "WebFetch", "ScheduleWakeup", "CronCreate", *deny]
     creds, timeout = login(cell), False
     try:
         with open(cell / "transcript.jsonl", "w") as out:

@@ -201,12 +201,8 @@ models:
     model: qwen/qwen4-35b-a3b
     api_key_env: OPENROUTER_API_KEY
     profile: small
-    max_steps: 100   # a capable model: more steps per segment than the small profile's 50
 ```
 
-- **Steps:** the profile's guard-rails suit a small local model. A capable hosted model keeps them and can take more
-  steps: on a feature across an 11,500-line repo, Qwen4 used all 50 steps of the small profile in both runs and
-  paused (docs/EVIDENCE.md, "A/B: brief and Hank against Opus alone").
 - **Context:** Hank reads it from the provider's model list, with the key.
 - **Cost:** the cost and the cached tokens the provider reports add up per run. They show on the report's line of
   the model's requests and in `hank stats`.
