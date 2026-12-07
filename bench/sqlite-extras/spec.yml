@@ -1,0 +1,10 @@
+title: bench sqlite-extras
+goal: |
+  Implement this project's issue #444 (the project is sqlite-utils): CLI options `--ignore-extras` and
+  `--extras-key NAME` for CSV/TSV input, the equivalents of the Python API's `ignore_extras=` and `extras_key=`, on
+  every command that imports CSV/TSV. Without either option the CLI behaves as today. The options are documented like
+  the other import options, and tested. The project's venv is .venv, with pytest installed: the whole suite runs with
+  `.venv/bin/python -m pytest -q` in about 6 seconds and passes today.
+checks:
+  - name: hidden checks
+    cmd: bash {task}/check.sh

@@ -503,6 +503,7 @@ What it shows:
 python3 bench/run.py --model <name>              # every task, with a model from your Hank config
 python3 bench/run.py bugfix feature --repeat 2   # some tasks, twice each
 python3 bench/ab.py bugfix --arms alone hank     # the A/B: runs Claude Code with your login, real usage
+python3 bench/ab.py long-chain sqlite-extras --arms alone hank --repeat 2   # each cell twice
 ```
 
 `bench/run.py` writes one JSONL row per run to `bench/results/<model>-<date>.jsonl`. `bench/ab.py` runs each cell in its own bubblewrap sandbox; its docstring and `docs/EVIDENCE.md` give the setup and the limits.
