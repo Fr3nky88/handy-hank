@@ -54,7 +54,8 @@ files, web, browser, vision); what is task-specific lives in lessons and checks,
   spec never names. A diff over budget: lines added plus removed against the profile's `diff_budget` (400/800/1600
   for small/medium/large), which a spec can set with `diff_budget:`. Searches for the checks: bash and read-only calls
   that mention a path of the hidden checks (a check's script, its folder, Hank's runs folder where each run keeps its
-  spec). They are notes only: they never refuse finish and never pause the run.
+  spec; not the run's own tmp, which the system prompt names). They are notes only: they never refuse finish and never
+  pause the run.
 
 ## Judge checks
 

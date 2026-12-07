@@ -140,6 +140,23 @@ def test_searches_for_the_hidden_checks_are_noted(tmp_path, fake, spec):
     assert stats_row(tmp_path)["check_searches"] == 3
 
 
+def test_the_runs_own_tmp_is_no_search(tmp_path, fake, spec):
+    script, _, before, url = fake
+    steps = [step("bash", command=""), step("bash", command="")]
+    script += [*steps, step("write_file", path="hello.txt", content="hi\n"), FINISH]
+
+    def own_tmp():  # the run's folder exists once the first request comes: name its tmp as the prompt does
+        tmp = tmp_path / "runs" / run_id(tmp_path) / "tmp"
+        commands = [f"printf 'print(1)' > {tmp}/dbg.py && python3 {tmp}/dbg.py", f"ls {tmp}/../state.json"]
+        for s, command in zip(steps, commands, strict=True):  # a script in its tmp; then the state beside it, a search
+            s["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"] = json.dumps({"command": command})
+
+    before[0] = own_tmp
+    r = hank(tmp_path, url, "run", spec)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [e["step"] for e in events(tmp_path) if e["kind"] == "check_search"] == [2], r.stdout
+
+
 def test_a_file_made_and_deleted_is_no_change(tmp_path, fake, spec):
     script, _, _, url = fake
     script += [

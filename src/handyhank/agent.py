@@ -490,6 +490,7 @@ class Agent:
                 ran = text
                 for cmd in self.check_cmds:  # running a check's command, which the first message shows, is no search
                     ran = ran.replace(cmd, "")
+                ran = re.sub(re.escape(self.run.tmp) + r"(?!/\.\.)", "", ran)  # its own tmp, which the prompt names
                 if any(hint in ran for hint in self.hints):
                     text = text[:120]
                     st.setdefault("check_searches", []).append(f"step {st['step']}, {name}: {text}")
