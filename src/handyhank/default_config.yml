@@ -15,6 +15,7 @@ web_search:
 #     url: http://localhost:1234/v1/chat/completions
 #     model: local-model
 #     profile: small            # guard-rails: small | medium | large (default: small)
+#     max_steps: 100            # any knob of the profile can be set here; a spec's own value still wins
 #   strong:  # remote large model, API key from the environment only
 #     url: https://api.example.com/v1/chat/completions
 #     model: big-model

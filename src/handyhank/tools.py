@@ -812,11 +812,11 @@ def name_line(lines, name):
     return (defined or found or [None])[0]
 
 
-def check_map(map_text, wt):
-    """Check a brief's map against the project: "" when every citation is good, else the refusal listing each bad
-    citation. A name in backticks right after a citation (before the next one) must occur in the cited lines, with
-    SLACK lines either side; when it does not, the refusal says where it is in the file (its def or class line, else
-    its first occurrence), or that it is not in the file at all."""
+def map_problems(map_text, wt):
+    """What does not check in a brief's map: one line per bad citation, or the one line that says it cites none. A
+    name in backticks right after a citation (before the next one) must occur in the cited lines, with SLACK lines
+    either side; when it does not, the line says where it is in the file (its def or class line, else its first
+    occurrence), or that it is not in the file at all."""
     bad, cited = [], False
     for line in map_text.splitlines():
         found = list(CITATION.finditer(line))
@@ -838,8 +838,17 @@ def check_map(map_text, wt):
                 where = name_line(lines, name[1])
                 at = f"it is at {rel}:{where}" if where else f"it is not in {rel}"
                 bad.append(f"{cite} `{name[1]}` is not in those lines ({at})")
-    if not cited:
-        return "ANSWER REFUSED: the map cites no line (path:line or path:start-end). Cite what you read, then answer."
+    return bad if cited else [NO_CITATION]
+
+
+NO_CITATION = "the map cites no line (path:line or path:start-end)"
+
+
+def check_map(map_text, wt):
+    """ "" when every citation of the map checks against the project, else the refusal that lists what does not."""
+    bad = map_problems(map_text, wt)
+    if bad == [NO_CITATION]:
+        return f"ANSWER REFUSED: {NO_CITATION}. Cite what you read, then answer."
     if bad:
         return (
             "ANSWER REFUSED: these citations do not check against the project:\n"
@@ -847,6 +856,20 @@ def check_map(map_text, wt):
             + ("\nFix them, then answer again.")
         )
     return ""
+
+
+def flag_map(map_text, wt):
+    """The map as it is, for a brief out of requests: what does not check is named at the top and listed below."""
+    bad = map_problems(map_text, wt)
+    if not bad:
+        return map_text
+    total = len(CITATION.findall(map_text))
+    head = (
+        "NOTE: this map was not fixed before the brief ran out of requests: "
+        + (NO_CITATION if bad == [NO_CITATION] else f"{len(bad)} of its {total} citations do not check")
+        + " (listed at the end). Open those lines with care.\n\n"
+    )
+    return head + map_text + "\n\nCitations that do not check:\n" + "\n".join(f"- {b}" for b in bad)
 
 
 def outlines(paths, wt):

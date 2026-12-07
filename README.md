@@ -157,7 +157,7 @@ The config file is `~/.config/handyhank/config.yml` (or `$HANDYHANK_CONFIG`); th
 | `vision` | Whether the worker can see images (default: `false`) | `vision: false` |
 | `language` | Language of the summaries and reports (default: `en`) | `language: en` |
 | `web_search` | How web search works: `foreman` (default; pauses for the foreman to search), `searxng` (needs `url`) or `brave` (needs `key_file`) | `web_search: {backend: foreman}` |
-| `models` | Several OpenAI-compatible endpoints; each entry can set `url`, `model`, `profile`, `context_tokens` and `api_key_env`. The spec's `model:` picks one (default: the first in file) | see below |
+| `models` | Several OpenAI-compatible endpoints; each entry can set `url`, `model`, `profile`, `context_tokens`, `api_key_env` and any knob of its profile, such as `max_steps` (a spec's own value still wins). The spec's `model:` picks one (default: the first in file) | see below |
 | `default_model` | Which configured model is used when the spec does not pick one (default: the first entry of `models`, else the top-level settings) | `default_model: local` |
 | `profile` | `small` (default) / `medium` / `large` — sets max steps per segment, explore budget, plan cadence and stall thresholds | `profile: small` |
 | `context_tokens` | Tokens the model is loaded with; read from LM Studio, llama.cpp, Ollama, vLLM or a router's model list (OpenRouter, Groq, Together, LiteLLM's proxy) when possible, else 32k assumed with a warning — set it for servers that report nothing (default: none) | `context_tokens: 32768` |
@@ -201,8 +201,12 @@ models:
     model: qwen/qwen4-35b-a3b
     api_key_env: OPENROUTER_API_KEY
     profile: small
+    max_steps: 100   # a capable model: more steps per segment than the small profile's 50
 ```
 
+- **Steps:** the profile's guard-rails suit a small local model. A capable hosted model keeps them and can take more
+  steps: on a feature across an 11,500-line repo, Qwen4 used all 50 steps of the small profile in both runs and
+  paused (docs/EVIDENCE.md, "A/B: brief and Hank against Opus alone").
 - **Context:** Hank reads it from the provider's model list, with the key.
 - **Cost:** the cost and the cached tokens the provider reports add up per run. They show on the report's line of
   the model's requests and in `hank stats`.
@@ -311,8 +315,9 @@ and answers with a compact map: the files and functions involved with their line
 change would touch. Every `path:line` the map cites is checked against the project before the map is accepted, so you
 open only lines that exist and a wrong map is caught there. A map is a model's reading of the code, not a guarantee:
 trust a citation once you have opened the lines it names. `hank report <id>` shows the map again. At the end of its
-steps a brief gets one last request that offers only `answer`, so it answers with what it read; if it still does not
-answer, it pauses, and `hank resume` continues it like any run.
+steps a brief gets two last requests that offer only `answer`, so it answers with what it read. If the first map is
+refused, the second fixes its citations; a map still wrong comes to you anyway, with the citations that do not check
+named at the top and listed at the end. A brief that does not answer at all pauses, and `hank resume` continues it.
 
 Measured on two real tasks, the foreman writing the spec in a fresh context: with the map it read 29% fewer tokens
 on this repo and 21% fewer on an unknown repo of 11,500 lines, for specs of equal quality

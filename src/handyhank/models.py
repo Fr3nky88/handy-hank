@@ -59,8 +59,8 @@ def resolve(cfg, name=None):
 
 
 def limits(m, spec):
-    """The profile's guard-rails, each overridable by the same key in the spec."""
-    return {k: spec.get(k, v) for k, v in PROFILES[m["profile"]].items()}
+    """The profile's guard-rails, each overridable by the same key in the model's config entry, then in the spec."""
+    return {k: spec.get(k, m.get(k, v)) for k, v in PROFILES[m["profile"]].items()}
 
 
 ASSUMED = set()  # (url, model) pairs whose context size had to be assumed

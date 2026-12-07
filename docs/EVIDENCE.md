@@ -1114,6 +1114,45 @@ not cut its output. The foreman's output went into thinking and into trying the 
 replace. The two builds differ by chance more than by spec: one sample each. A check should try a new option together
 with the options that share its code path.
 
+## A/B: brief and Hank against Opus alone (2026-12-07)
+
+The owner asked what brief and Hank save against Opus doing the task alone. The A/B of 2026-12-03/04 measured Hank
+without a brief, on small tasks. This one ran `bench/ab.py` again, fresh sessions only, two arms, two runs per cell:
+- **alone:** Opus 5.5 does the work itself.
+- **Hank:** Opus gets the short guide to the hank CLI, which now asks for a brief first on code it has not read, and
+  delegates. Hank 1.4.1 ran Qwen4-35B-A3B through OpenRouter, small profile.
+
+Two tasks: long-chain (a module of six functions with its tests) and sqlite-extras, new in `bench/`. That is
+sqlite-utils' open issue #444 on the real repo (11,500 lines, fetched at one commit with no history): CLI options
+`--ignore-extras` and `--extras-key` on insert, upsert, bulk and memory, with docs and tests. Its hidden checks were
+tried before the A/B: they fail on the clean repo, pass task 28's correct build and catch the `--empty-null` bug of
+its other build.
+
+| task | arm | passed | Opus output tokens | Opus input tokens | turns | minutes |
+|---|---|---|---|---|---|---|
+| long-chain | alone | 2/2 | 6,356 / 6,336 | 86k / 113k | 4 / 5 | 0.8 / 0.8 |
+| long-chain | Hank | 2/2 | 2,811 / 2,648 | 119k / 144k | 5 / 6 | 1.1 / 0.8 |
+| sqlite-extras | alone | 2/2 | 16,432 / 15,739 | 1.19M / 0.94M | 27 / 20 | 3.0 / 2.8 |
+| sqlite-extras | Hank | **1/2** | 9,807 / 6,515 | 590k / 409k | 16 / 12 | 4.3 / 3.9 |
+
+In all, with Hank the foreman generated 51% fewer output tokens (44,863 to 21,781) and read 46% fewer (2.33M to
+1.26M); Claude Code's cost figure fell 36%. Qwen4 cost $0.06 for the four Hank cells.
+
+- **long-chain:** as in the first A/B. Output -57%, input +32%.
+- **sqlite-extras:** delegating cut the input too, for the first time. Opus alone read and edited across the repo in
+  20-27 turns; with Hank it took 12-16. Output -50%, input -53%.
+- **But one Hank cell failed.** `bulk --extras-key` binds a list, which SQLite refuses. Hank had paused at its 50
+  steps with a wrong test; the foreman fixed the test, did not try bulk, and missed the bug. Less spent, less checked.
+- **The brief worked in one cell of two.** In the other, Qwen4 used its 50 steps; its last map had 20 of 117
+  citations wrong, the map was refused and the brief paused. The foreman read the code itself.
+- **Both sqlite builds paused at the small profile's 50 steps**, with a failing test, and the foreman fixed it rather
+  than resume.
+
+Changes made from it: a brief's last map is fixed once more and then delivered with the citations that do not check
+flagged (DESIGN.md, "Brief"); a model entry in the config can set its profile's knobs, such as `max_steps`; the A/B's
+Hank arm gets the skill users get (`skills/handy-hank/SKILL.md`) instead of the short guide. The limit: two runs per
+cell, on two tasks.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`

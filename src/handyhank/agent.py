@@ -28,6 +28,7 @@ from .tools import (
     check_hints,
     check_map,
     diff_lines,
+    flag_map,
     image_url,
     new_static_errors,
     offered,
@@ -71,6 +72,10 @@ CUT = (  # after a cut, act: more analysis is what overflowed the reply (3d-prin
 BRIEF_LAST = (  # a brief has no checks that could earn it another segment (task 28: 50 steps read, no answer)
     "HARNESS: Your steps are used. Answer now with the map of what you read: call answer, each line citing "
     "path:line. No more reading."
+)
+BRIEF_FIX = (  # the A/B of 2026-12-07: a last map with 20 of 117 citations wrong was refused, and the brief paused
+    "HARNESS: Last request: call answer with the map now. Fix the citations the refusal listed, if any: it says "
+    "where each name is."
 )
 PAUSED = "Not executed: paused."
 INTERRUPTED = "Interrupted: the run was stopped before this call finished."
@@ -242,6 +247,7 @@ class Agent:
         self.max_segments = int(lim["max_segments"])
         self.stall = {k: lim[k] for k in STALL}
         self.known = None
+        self.last_request = False  # a brief's last request: answer takes the map as it is, what does not check flagged
         self.tools = offered(tools_of(self.box, self), self.spec)
         if self.spec.get("brief"):  # a brief only reads: no tool that writes or runs commands
             self.tools = {n: f for n, f in self.tools.items() if n in ("read_file", "grep", "answer")}
@@ -301,9 +307,9 @@ class Agent:
         """Close a brief with the map of the code the question involves. Every citation is checked against the
         project; a map that cites no line, or cites a line that does not exist, is refused."""
         refusal = check_map(map, self.wt)
-        if refusal:
+        if refusal and not self.last_request:
             return refusal
-        raise Finished(map, "")
+        raise Finished(flag_map(map, self.wt) if refusal else map, "")
 
     @tool
     def finish(self, summary: Annotated[str, "at most 5 short lines: what you did, what you could not verify"]) -> str:
@@ -637,17 +643,20 @@ class Agent:
 
     def end_segment(self) -> None:
         """Out of steps: one more segment if the checks improved (up to the cap), else a pause for the foreman. A brief,
-        which has no checks, first gets one last request that offers only answer."""
+        which has no checks, first gets two last requests that offer only answer: the second takes the map even if
+        some citations do not check, and names them to the foreman."""
         st, before = self.st, self.st["score"]
         if self.spec.get("brief"):
-            st["messages"].append({"role": "user", "content": BRIEF_LAST})
             schemas, self.schemas = self.schemas, [s for s in self.schemas if s["function"]["name"] == "answer"]
             try:
-                self.turn()
+                for ask in (BRIEF_LAST, BRIEF_FIX):
+                    self.last_request = ask is BRIEF_FIX
+                    st["messages"].append({"role": "user", "content": ask})
+                    self.turn()
+                    if st["status"] != "running":  # answered (or stopped by the foreman)
+                        return
             finally:
-                self.schemas = schemas
-            if st["status"] != "running":  # answered (or stopped by the foreman)
-                return
+                self.schemas, self.last_request = schemas, False
         _, checks, st["score"] = self.checks()
         improved = before is None or st["score"] > before  # None: a step was finished in this segment
         if improved and st["segment"] < self.max_segments:

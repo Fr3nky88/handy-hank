@@ -1,6 +1,6 @@
 """The paid half of the benchmark: one Claude Code session per task and arm, inside a sandbox, scored by check.sh.
 
-Arms: `alone` (the foreman does the work), `hank` (it delegates to Hank, with a brief first on code it has not read),
+Arms: `alone` (the foreman does the work), `hank` (it delegates to Hank, with the skill users get: skills/handy-hank),
 `haiku` (it delegates to a Haiku subagent). --repeat runs each cell more than once. Each session runs in bubblewrap with
 an empty home: it sees its own work dir and the tools it needs, not this repo, the checks, earlier results, Claude
 Code's transcripts or the model server's logs. check.sh runs after the session, outside the sandbox. One JSONL row per
@@ -30,27 +30,8 @@ AB = (
     HOME / ".local/share/handyhank-ab"
 )  # venv/ (hank, and HANK_COMMIT: its commit), bin/ (ruff), hank-config.yml, cells/
 MARKERS = ("check.sh", "handy-hank", ".claude", ".lmstudio", "handyhank/runs", "git log --all", "reflog")
-HANK_GUIDE = """Hank, your local worker: a coding agent that runs a small model on this machine (free to run, slower and
-less able than you). To use it:
-1. On code you have not read, ask Hank first: `hank brief "your question"` in the work folder reads the project and
-   answers with a map of the code involved (files, functions and line numbers, each checked against the project).
-   Open the lines it cites instead of reading the project yourself.
-2. Write a spec in YAML outside the work folder, e.g. /tmp/spec.yml:
-   title: a short name
-   repo: <the absolute path of the work folder>
-   goal: |
-     What to do, precisely: the files, the expected result, what must not change, how to run the tests.
-   checks:  # commands that must pass (exit code 0) before Hank may finish
-     - name: tests
-       cmd: python3 -m unittest -q
-   A long task can be split into steps, done one at a time, each with its own goal and checks:
-   steps:
-     - goal: ...
-       checks: [{name: ..., cmd: ...}]
-3. `hank run /tmp/spec.yml` works until Hank finishes or pauses, usually 1 to 15 minutes, and prints its report.
-   Give the Bash call a timeout of 600000 ms; if the run is still going, `hank watch <id>` waits for it.
-4. If it pauses with a question: `hank resume <id> "your answer or instructions"`.
-"""
+# the skill a user's foreman gets, without its front matter (the first A/B, before 2026-12-07, had a short guide)
+HANK_GUIDE = (BENCH.parent / "skills/handy-hank/SKILL.md").read_text().split("---", 2)[2].strip() + "\n"
 FOREMAN = "You are the foreman: have {who} do the work, then review the result (git diff) and fix what is wrong."
 WARM_UP = (
     "In ~/ref there are some modules of Python's standard library. Read argparse.py, dataclasses.py, csv.py, "

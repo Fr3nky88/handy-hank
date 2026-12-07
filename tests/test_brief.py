@@ -125,11 +125,38 @@ def test_a_brief_out_of_steps_answers_with_what_it_read(tmp_path, fake):
 def test_a_brief_that_does_not_answer_at_the_end_pauses(tmp_path, fake):
     script, seen, _, url = fake
     repo = project(tmp_path)
-    script += [*reads(50), reply(content="I need to read more.")]
+    script += [*reads(50), reply(content="I need to read more."), reply(content="Still reading.")]
     r = brief(tmp_path, url, repo)
     assert r.returncode == 3, r.stdout + r.stderr
     assert "Out of steps" in r.stdout
-    assert len(seen) == 51
+    assert len(seen) == 52  # two last requests, then the pause
+
+
+WRONG = "- app.py:4-6 `load`: reads the JSON file\n- app.py:9 `save`: writes it back"  # save is at line 17
+
+
+def test_a_last_map_that_is_refused_gets_one_more_request(tmp_path, fake):
+    script, seen, _, url = fake
+    repo = project(tmp_path)
+    script += [*reads(50), step("answer", map=WRONG), step("answer", map=MAP)]
+    r = brief(tmp_path, url, repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert MAP in r.stdout and "NOTE" not in r.stdout
+    assert "it is at app.py:17" in results(seen[-1])[-1]  # the refusal says where the name is
+    assert "Last request" in seen[-1]["messages"][-1]["content"]
+    assert [t["function"]["name"] for t in seen[-1]["tools"]] == ["answer"]
+
+
+def test_a_last_map_still_wrong_goes_to_the_foreman_flagged(tmp_path, fake):
+    script, seen, _, url = fake
+    repo = project(tmp_path)
+    script += [*reads(50), step("answer", map=WRONG), step("answer", map=WRONG)]
+    r = brief(tmp_path, url, repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "NOTE: this map was not fixed before the brief ran out of requests: 1 of its 2 citations" in r.stdout
+    assert WRONG in r.stdout
+    assert "- app.py:9 `save` is not in those lines (it is at app.py:17)" in r.stdout
+    assert len(seen) == 52
 
 
 def test_the_mcp_server_offers_a_brief(tmp_path, fake, mcp):  # noqa: F811 (the fixture)

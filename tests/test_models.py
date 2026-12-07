@@ -106,6 +106,15 @@ def test_profiles_set_the_guard_rails_and_the_spec_overrides_them():
     }
 
 
+def test_a_model_entry_sets_a_profile_knob_and_the_spec_still_wins():
+    """A capable hosted model can take more steps than its profile gives (the A/B of 2026-12-07: Qwen4 paused at the
+    small profile's 50 steps on a feature across a large repo, both times)."""
+    cfg = {"models": {"qwen": {"url": "u", "model": "q", "profile": "small", "max_steps": 100}}}
+    m = models.resolve(cfg, "qwen")
+    assert models.limits(m, {}) == {**models.PROFILES["small"], "max_steps": 100}
+    assert models.limits(m, {"max_steps": 30})["max_steps"] == 30
+
+
 def test_context_from_lmstudio_then_llamacpp_then_config_then_default(server):
     srv, _, base = server
     assert models.context_window(base + "/v1/chat/completions", "lms") == 8192  # LM Studio: loaded context
