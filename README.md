@@ -308,9 +308,12 @@ accepted, so you open only lines that exist and a wrong map is caught there. A m
 not a guarantee: trust a citation once you have opened the lines it names. `hank report <id>` shows the map again, and
 a paused brief resumes with `hank resume` like any run.
 
-Measured on one real task (writing the spec that brought a design doc in line with the code): with a brief, the
-foreman read 29% fewer input tokens and wrote 25% fewer output tokens, for a spec of the same quality; the brief cost
-1.2 minutes of the worker. Details: [EVIDENCE](docs/EVIDENCE.md), "The foreman with a brief and without".
+Measured on two real tasks, the foreman writing the spec in a fresh context. On this repo (a design doc brought in
+line with the code), the brief cut the foreman's input by 29% and its output by 25%; the brief took 1.2 minutes. On an
+unknown repo of 11,500 lines (sqlite-utils, a new CLI option across four commands, its docs and tests), it cut the
+input by 21%, with the same output; the brief took 2.1 minutes. Both times the specs with and without the brief were
+of equal quality. Details: [EVIDENCE](docs/EVIDENCE.md), "The foreman with a brief and without" and "A brief on an
+unknown repo".
 
 ## Using Hank from your coding agent
 
