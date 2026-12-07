@@ -105,6 +105,33 @@ def test_a_brief_reads_past_the_exploring_limit(tmp_path, fake):
         assert "BLOCKED" not in text and "without a change" not in text, text
 
 
+def reads(n):
+    """n read steps, each different, so that no loop is detected (the small profile has 50 steps)."""
+    return [step("read_file", path="app.py", offset=i % 19 + 1, limit=i // 19 + 1) for i in range(n)]
+
+
+def test_a_brief_out_of_steps_answers_with_what_it_read(tmp_path, fake):
+    script, seen, _, url = fake
+    repo = project(tmp_path)
+    script += [*reads(50), step("answer", map=MAP)]
+    r = brief(tmp_path, url, repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert MAP in r.stdout
+    last = seen[-1]
+    assert [t["function"]["name"] for t in last["tools"]] == ["answer"]
+    assert "Your steps are used" in last["messages"][-1]["content"]
+
+
+def test_a_brief_that_does_not_answer_at_the_end_pauses(tmp_path, fake):
+    script, seen, _, url = fake
+    repo = project(tmp_path)
+    script += [*reads(50), reply(content="I need to read more.")]
+    r = brief(tmp_path, url, repo)
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert "Out of steps" in r.stdout
+    assert len(seen) == 51
+
+
 def test_the_mcp_server_offers_a_brief(tmp_path, fake, mcp):  # noqa: F811 (the fixture)
     script = fake[0]
     repo = project(tmp_path)

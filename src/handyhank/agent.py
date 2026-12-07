@@ -68,6 +68,10 @@ CUT = (  # after a cut, act: more analysis is what overflowed the reply (3d-prin
     "now with write_file or edit_file, even if unfinished, then run it. The checks and errors will tell you what "
     "is wrong."
 )
+BRIEF_LAST = (  # a brief has no checks that could earn it another segment (task 28: 50 steps read, no answer)
+    "HARNESS: Your steps are used. Answer now with the map of what you read: call answer, each line citing "
+    "path:line. No more reading."
+)
 PAUSED = "Not executed: paused."
 INTERRUPTED = "Interrupted: the run was stopped before this call finished."
 STATIC_REFUSED = (
@@ -632,8 +636,18 @@ class Agent:
         self.pause("stall", question)
 
     def end_segment(self) -> None:
-        """Out of steps: one more segment if the checks improved (up to the cap), else a pause for the foreman."""
+        """Out of steps: one more segment if the checks improved (up to the cap), else a pause for the foreman. A brief,
+        which has no checks, first gets one last request that offers only answer."""
         st, before = self.st, self.st["score"]
+        if self.spec.get("brief"):
+            st["messages"].append({"role": "user", "content": BRIEF_LAST})
+            schemas, self.schemas = self.schemas, [s for s in self.schemas if s["function"]["name"] == "answer"]
+            try:
+                self.turn()
+            finally:
+                self.schemas = schemas
+            if st["status"] != "running":  # answered (or stopped by the foreman)
+                return
         _, checks, st["score"] = self.checks()
         improved = before is None or st["score"] > before  # None: a step was finished in this segment
         if improved and st["segment"] < self.max_segments:

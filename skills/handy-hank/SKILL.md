@@ -67,6 +67,10 @@ citation once you have opened it.
 
    A value that contains `: ` must be quoted or written as a block (`|`).
 
+   Write each check for a case that a careless change would break: the new behaviour, the old behaviour where it must
+   stay, and a new option together with each option that shares its code path. A run can pass every check and still
+   break a combination that no check tries (docs/EVIDENCE.md, "A brief on an unknown repo").
+
    Hank's guards refuse some actions. A goal must not ask for one of them, or the run stalls:
    - `write_file` and `edit_file` refuse a .py, .json or .yml file that would not parse. A test that needs a broken
      file writes it from its own code at run time.

@@ -48,7 +48,9 @@ files, web, browser, vision); what is task-specific lives in lessons and checks,
   would touch. Each `path:line` the map cites is checked against the project before `answer` accepts it (the file
   exists, the lines are within it, a name in backticks right after a citation occurs in the cited lines), so the
   foreman opens only lines that exist and a wrong map is caught there. The accepted map is the run's summary; a brief
-  never blocks reading and never warns about steps without a change, since it has no change to make.
+  never blocks reading and never warns about steps without a change, since it has no change to make. It has no checks
+  either, so no segment can be extended: out of steps, it gets one last request that offers only `answer`, and it
+  pauses only if it still does not answer.
 - **Notes for the review**: three notes the run makes for free, in the report's "Notes for the review" section, in
   `events.jsonl` and in `hank stats`. Files outside the spec: the changed files whose path, file name or folder the
   spec never names. A diff over budget: lines added plus removed against the profile's `diff_budget` (400/800/1600

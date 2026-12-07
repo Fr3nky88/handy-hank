@@ -300,13 +300,14 @@ checks: [{name: all-tests, cmd: python3 -m unittest -q}]   # run when the last s
 
 ### When to ask for a brief
 
-Before you write a spec on code you have not read, ask `hank brief "question"` instead of reading the project
-yourself. The local model reads it in a read-only run (it can only `read_file` and `grep`, never change a file or run
-a command) and answers with a compact map: the files and functions involved with their line numbers, what calls what,
-and what a change would touch. Every `path:line` the map cites is checked against the project before the map is
-accepted, so you open only lines that exist and a wrong map is caught there. A map is a model's reading of the code,
-not a guarantee: trust a citation once you have opened the lines it names. `hank report <id>` shows the map again, and
-a paused brief resumes with `hank resume` like any run.
+Before you write a spec on code you have not read, ask `hank brief "question"` instead of reading the project yourself.
+The local model reads it in a read-only run (it can only `read_file` and `grep`, never change a file or run a command)
+and answers with a compact map: the files and functions involved with their line numbers, what calls what, and what a
+change would touch. Every `path:line` the map cites is checked against the project before the map is accepted, so you
+open only lines that exist and a wrong map is caught there. A map is a model's reading of the code, not a guarantee:
+trust a citation once you have opened the lines it names. `hank report <id>` shows the map again. At the end of its
+steps a brief gets one last request that offers only `answer`, so it answers with what it read; if it still does not
+answer, it pauses, and `hank resume` continues it like any run.
 
 Measured on two real tasks, the foreman writing the spec in a fresh context. On this repo (a design doc brought in
 line with the code), the brief cut the foreman's input by 29% and its output by 25%; the brief took 1.2 minutes. On an
