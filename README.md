@@ -314,12 +314,9 @@ trust a citation once you have opened the lines it names. `hank report <id>` sho
 steps a brief gets one last request that offers only `answer`, so it answers with what it read; if it still does not
 answer, it pauses, and `hank resume` continues it like any run.
 
-Measured on two real tasks, the foreman writing the spec in a fresh context. On this repo (a design doc brought in
-line with the code), the brief cut the foreman's input by 29% and its output by 25%; the brief took 1.2 minutes. On an
-unknown repo of 11,500 lines (sqlite-utils, a new CLI option across four commands, its docs and tests), it cut the
-input by 21%, with the same output; the brief took 2.1 minutes. Both times the specs with and without the brief were
-of equal quality. Details: [EVIDENCE](docs/EVIDENCE.md), "The foreman with a brief and without" and "A brief on an
-unknown repo".
+Measured on two real tasks, the foreman writing the spec in a fresh context: with the map it read 29% fewer tokens
+on this repo and 21% fewer on an unknown repo of 11,500 lines, for specs of equal quality
+([Benchmarks](#the-brief-the-foremans-spec-with-a-map-and-without)).
 
 ## Using Hank from your coding agent
 
@@ -476,6 +473,29 @@ What it shows:
 - A spec that spells the code out saves little: on refactor (specs describing each function) the foreman's output fell only 11% and 4%.
 - Hank is the slowest arm: 5 to 8 times the foreman alone, 3 to 4 times the Haiku arm.
 - Per-task figures are single runs and move a lot; read the totals, not the rows.
+
+### The brief: the foreman's spec with a map and without
+
+The question: does a `hank brief` map save the foreman tokens when it writes a spec on code it has not read? Two Opus
+5.5 subagents, each in a fresh context, wrote the spec for the same real task. One read the project itself; the other
+also got the map that Qwen4-35B-A3B, through OpenRouter, wrote with `hank brief`. Usage is counted as in the A/B above.
+
+| task | foreman | Opus output tokens | Opus input tokens | calls | minutes |
+|---|---|---|---|---|---|
+| this repo: a design doc brought in line with the code | without the map | 26k | 1.36M | 23 | 3.7 |
+| | with the map | 19k (-25%) | 0.97M (**-29%**) | 18 | 2.8 |
+| sqlite-utils, unknown, 11,500 lines: a CLI option across four commands, with docs and tests | without the map | 32.8k | 1.55M | 23 | 5.0 |
+| | with the map | 33.4k (+2%) | 1.22M (**-21%**) | 19 | 5.1 |
+
+The briefs took 42 steps and 1.2 minutes, and 55 steps and 2.1 minutes.
+
+What it shows:
+- The map cuts what the foreman reads: 29% and 21% fewer input tokens, for specs of equal quality.
+- Its output fell on the small task and not on the larger one, where the foreman's output went into thinking and into
+  trying its checks on a copy, which a map does not replace.
+- Counting the brief, the spec took longer: 4.0 minutes to 3.7, and 7.2 to 5.0.
+- Two tasks, one run each: read them as a direction, not a precise figure. The setup, the specs and Hank's builds of them are
+  in [EVIDENCE](docs/EVIDENCE.md), "The foreman with a brief and without" and "A brief on an unknown repo".
 
 ### Reproducing them
 
