@@ -403,6 +403,7 @@ The cost ledger reads Claude Code's session logs (`~/.claude/projects`); Codex's
 ```
 src/handyhank/
   cli.py        # CLI: run, brief, resume, say, verdict, report, status, watch, list, lesson, stats, cost, doctor, mcp
+                # (once a day, it says when PyPI has a newer version)
   config.py     # config loading: package defaults + ~/.config/handyhank/config.yml
   default_config.yml # the package defaults
   models.py     # model profiles, server probes

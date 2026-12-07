@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 import yaml
 
+os.environ["HANDYHANK_NO_UPDATE_CHECK"] = "1"  # no test asks PyPI; test_update_notice turns it back on
+
 
 def reply(calls=(), content="", finish="tool_calls", completion=10):
     message = {"content": content, "tool_calls": list(calls)} if calls else {"content": content}

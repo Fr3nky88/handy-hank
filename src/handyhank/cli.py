@@ -12,11 +12,13 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
 import yaml
 
+from . import __version__
 from .agent import INTERRUPTED, Agent, answer_open_calls, answer_pause, new_state
 from .config import CFG, RUNS_DIR, USER_LESSONS_DIR
 from .doctor import machine_checks, model_checks
@@ -32,6 +34,35 @@ from .toolkit import tools_of
 from .tools import Toolbox, offered
 
 EXIT = {"done": 0, "needs_input": 3}
+PYPI = "https://pypi.org/pypi/handyhank/json"
+
+
+def version_key(v):
+    return tuple(int(n) for n in re.findall(r"\d+", v))
+
+
+def update_notice(cmd):
+    """Once a day the first command asks PyPI for Hank's latest version, and says on stderr when it is newer than this
+    one. It sends nothing but the request, waits 2 seconds at most and stays quiet offline; HANDYHANK_NO_UPDATE_CHECK
+    turns it off. The MCP server, whose stderr nobody reads, does not ask."""
+    if cmd == "mcp" or os.environ.get("HANDYHANK_NO_UPDATE_CHECK"):
+        return
+    stamp = Path(RUNS_DIR).parent / "update-check"
+    try:
+        if time.time() - stamp.stat().st_mtime < 24 * 3600:
+            return
+    except OSError:
+        pass
+    try:
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.touch()  # before asking: offline, the next try is tomorrow
+        req = urllib.request.Request(PYPI, headers={"User-Agent": f"handyhank/{__version__}"})
+        with urllib.request.urlopen(req, timeout=2) as r:
+            latest = json.load(r)["info"]["version"]
+    except Exception:
+        return
+    if version_key(latest) > version_key(__version__):
+        print(f"hank: {latest} is out (this is {__version__}): pipx upgrade handyhank", file=sys.stderr)
 
 
 def load_spec(path):
@@ -364,6 +395,7 @@ def main():
     ap = argparse.ArgumentParser(
         prog="hank", description="Handy Hank — a local LLM does the work, the foreman designs and inspects."
     )
+    ap.add_argument("--version", action="version", version=f"hank {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("run", help="start a task (prints the report at the end)")
     p.add_argument("spec")
@@ -446,6 +478,7 @@ def main():
         func=lambda a: serve()
     )
     a = ap.parse_args()
+    update_notice(a.cmd)
     a.func(a)
 
 
