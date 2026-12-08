@@ -68,6 +68,9 @@ sandbox, run `hank doctor`: it probes the model and checks the machine, with a f
    - `commit: true` commits when the task is done.
    - `self_review: true` makes Hank compare its diff with the goal once before it finishes, and fix what is
      missing; it costs only local time. Use it when the goal has constraints that no check tests.
+   - `edge_cases: true` makes Hank, before it finishes, test its change on a fixed list of edge cases (more data
+     than one batch, mixed items, every entry point, each option with the ones that share its code path) and fix
+     what fails; it costs only local time.
 
    A value that contains `: ` must be quoted or written as a block (`|`).
 

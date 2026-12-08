@@ -100,6 +100,23 @@ SELF_REVIEW = (
     'goal below (each "must" and "do not", each item of a list), name the line of the diff that meets it '
     "(path:line), or fix what is missing. Then call finish again.\n\nGOAL:\n{goal}\n\nDIFF:\n{diff}"
 )
+EDGE_CASES = (
+    "EDGE CASES: the checks pass. Before you finish, try to break your change, as a reviewer who did not write it "
+    "would: the checks try only some inputs. For each case below that applies to the files this run changed "
+    "({files}), write a test in the project's tests that tries it, run it, and when it fails fix the code, not the "
+    "test:\n"
+    "- more data than one batch, page, chunk or buffer of the code your change goes through (find its size there), "
+    "with no item your change handles in the first batch: the first such item comes after it;\n"
+    "- items your change handles mixed with items it does not, in either order, and a first item unlike the rest;\n"
+    "- empty input, a single item, empty or missing values;\n"
+    "- each new option together with each existing option that shares its code path, and with an input it does not "
+    "apply to;\n"
+    "- without the new options: the old behaviour, unchanged.\n"
+    "Try each case on every command, function or entry point that reaches the changed code, not only on the ones "
+    "the checks try. One case per test: a test that mixes cases can pass while one of them fails. A case that fails "
+    "is a bug to fix, unless the goal says that input must fail: never write or change a test to expect the failure. "
+    "Then call finish again, and name the cases you tried in its summary."
+)
 MAX_NO_TOOL = 15
 TOKENS_PER_CHAR = 0.3  # first guess; replaced by the ratio the server reports after each request
 
@@ -347,25 +364,39 @@ class Agent:
         if errs:
             self.run.event("static", errors=len(errs))
             return STATIC_REFUSED.format(errors="\n".join(errs[:30]))
-        review = self.self_review()
+        review = self.self_review() or self.edge_cases()
         if review is not None:
             return review
         raise Finished(summary, result)
 
+    def last_finish(self, knob: str) -> bool:
+        """True when knob is on (the spec's value, else the config's) and this finish would end the run."""
+        on = self.spec[knob] if knob in self.spec else CFG.get(knob, False)
+        return bool(on) and len(self.st["steps_done"]) + 1 >= len(self.spec.get("steps") or [])
+
     def self_review(self) -> str | None:
         """The self review message when it is asked: on (the spec's value, else the config's), not yet asked in
         this run, and this finish would end the run. None otherwise."""
-        on = self.spec["self_review"] if "self_review" in self.spec else CFG.get("self_review", False)
-        steps = self.spec.get("steps") or []
-        if not on or self.st.get("self_reviewed") or len(self.st["steps_done"]) + 1 < len(steps):
+        if not self.last_finish("self_review") or self.st.get("self_reviewed"):
             return None
         self.st["self_reviewed"] = True
+        steps = self.spec.get("steps") or []
         goals = [g.strip() for g in [self.spec.get("goal", ""), *(s.get("goal", "") for s in steps)] if g.strip()]
         diff = run_diff(self.wt, self.st.get("changed", {}), self.st.get("base_commit", ""))
         self.run.event("self_review", diff_chars=len(diff))
         if len(diff) > 20000:
             diff = diff[:20000] + "\n" + "(cut at 20000 characters: read the files for the rest)"
         return SELF_REVIEW.format(goal="\n\n".join(goals), diff=diff)
+
+    def edge_cases(self) -> str | None:
+        """The edge cases message when it is asked: on, not yet asked in this run, and this finish would end the run
+        (after the self review when both are on). None otherwise."""
+        if not self.last_finish("edge_cases") or self.st.get("edge_cases_asked"):
+            return None
+        self.st["edge_cases_asked"] = True
+        files = sorted(self.st.get("changed", {}))
+        self.run.event("edge_cases", files=len(files))
+        return EDGE_CASES.format(files=", ".join(files) or "none")
 
     # --- loop
     def judge(self, check) -> tuple:
