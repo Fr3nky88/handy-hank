@@ -23,6 +23,9 @@ result passed the same hidden checks, delegated or not (docs/EVIDENCE.md, "The A
   refactor whose spec described each function, the foreman's output fell only 4-11%.
 - **Not a long text whose every claim you must check.** On a README of 412 lines (one task measured) the spec, its
   checker and the review of the facts took the foreman as many output tokens as Hank generated.
+- **On a real feature in an unknown repo the saving is small once you review it properly.** On sqlite-utils' issue
+  #444 (11,500 lines), with Qwen4 as Hank: a full review matched Opus alone and cost 8% less; a lighter one cost
+  36-48% less and let a bug through (docs/EVIDENCE.md, "A/B: brief and Hank against Opus alone").
 - **Hank is slower:** 5 to 8 times the foreman's own time on these tasks. Run it in the background and do something
   else meanwhile, or delegate when time does not matter.
 - **Data that must not leave this machine:** Hank's model runs here, so the data need not pass through you. Describe
@@ -33,12 +36,11 @@ result passed the same hidden checks, delegated or not (docs/EVIDENCE.md, "The A
 Before the first run on a machine, after a change of model or server, or when a run pauses on a server error or the
 sandbox, run `hank doctor`: it probes the model and checks the machine, with a fix for each problem.
 
-Before writing a spec on code you have not read, ask `hank brief "question"`: the local model reads the project in a
-read-only run and answers with a map of the code it involves — the files and functions with their line numbers, what
-calls what, what a change would touch. Then open only the lines the map cites. A map is a model's reading, so trust a
-citation once you have opened it.
-
-1. Write the spec in YAML, outside the work folder:
+1. On code you have not read, ask `hank brief "question"` before you read it yourself: the local model reads the
+   project in a read-only run and answers with a map of the code it involves — the files and functions with their
+   line numbers, what calls what, what a change would touch. Then open only the lines the map cites. A map is a
+   model's reading, so trust a citation once you have opened it.
+2. Write the spec in YAML, outside the work folder:
 
    ```yaml
    title: a short name
@@ -78,21 +80,21 @@ citation once you have opened it.
    - The project's formatter runs after each edit.
    - `finish` is refused while a check fails, or while a file the run changed has a new static error (`lint`).
 
-2. `hank run spec.yml` runs until Hank finishes or pauses, usually 1 to 15 minutes, then prints the report.
+3. `hank run spec.yml` runs until Hank finishes or pauses, usually 1 to 15 minutes, then prints the report.
    - Exit code 0: done.
    - Exit code 3: paused for you. This happens on a question, at the end of the step budget, on a stall or on a
      server error. The report says why and what you can do.
    - If the model server is down (the report says MODEL SERVER ERROR, or `hank doctor` fails on the model), ask the
      user whether to wait for it and resume, or to do the task yourself.
    - `hank watch <id>` follows a run.
-3. If the run is paused, reply with `hank resume <id> "your answer or instructions"`.
-4. Review what the checks cannot see: read `git diff` for scope, files the task did not ask for, and behaviour. The
+4. If the run is paused, reply with `hank resume <id> "your answer or instructions"`.
+5. Review what the checks cannot see: read `git diff` for scope, files the task did not ask for, and behaviour. The
    report's "Notes for the review" lists the files outside the spec, a diff over budget and searches for the checks;
    a spec can set its own `diff_budget`.
-5. Record your review with `hank verdict <id> pass|fail "note"` as soon as it is done: the time from the run's end
+6. Record your review with `hank verdict <id> pass|fail "note"` as soon as it is done: the time from the run's end
    to the verdict is the review, and `hank stats` shows its minutes and your tokens. `hank stats --card` shows each
    model's record.
-6. When you correct something likely to recur, run `hank lesson <topic> "one fact"`.
+7. When you correct something likely to recur, run `hank lesson <topic> "one fact"`.
 
 By default Hank works in a sandbox (bubblewrap on Linux, sandbox-exec on macOS) that hides the user's home but for its
 toolchains, hides credentials and gives the commands no API keys, and it is told never to push, deploy or

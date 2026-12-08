@@ -475,6 +475,18 @@ What it shows:
 - Hank is the slowest arm: 5 to 8 times the foreman alone, 3 to 4 times the Haiku arm.
 - Per-task figures are single runs and move a lot; read the totals, not the rows.
 
+### Against Opus alone on a real repo
+
+A second A/B (2026-12-07) took a real open issue on an unknown repo: sqlite-utils' #444, CLI options across four
+commands with docs and tests, 11,500 lines. Hank ran Qwen4-35B-A3B through OpenRouter; two runs per cell, twice.
+- **With a light review**, the foreman's cost fell 42% against Opus alone, but one run of two let a bug through.
+- **With the skill users get**, the foreman checked more: every run passed, and the cost fell only 8% (output -17%,
+  input +18%).
+- On long-chain, the foreman generated 57% fewer output tokens and cost 17% less, every run passing.
+
+The less the foreman checks, the less it spends: on real code, delegating to Hank saves little once the review is
+thorough. Details: [EVIDENCE](docs/EVIDENCE.md), "A/B: brief and Hank against Opus alone".
+
 ### The brief: the foreman's spec with a map and without
 
 The question: does a `hank brief` map save the foreman tokens when it writes a spec on code it has not read? Two Opus
