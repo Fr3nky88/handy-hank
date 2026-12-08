@@ -24,9 +24,9 @@ def measures(seen):
     return [s for s in seen if s.get("max_tokens") == 1]
 
 
-def resent(body):
-    """The assistant turns of a request that carry the model's own reasoning."""
-    return [m for m in body["messages"] if m.get("reasoning_content") == THOUGHT]
+def resent(body, field="reasoning_content"):
+    """The assistant turns of a request that carry the model's own reasoning in field."""
+    return [m for m in body["messages"] if m.get(field) == THOUGHT]
 
 
 def measured(tmp_path):
@@ -49,16 +49,19 @@ def test_auto_measures_once_and_sends_back_what_the_template_renders(tmp_path, f
     assert measured(tmp_path) == [{"value": True, "growth": 470}]
 
 
-def test_the_reasoning_field_of_openrouter_is_kept_and_sent_back_too(tmp_path, fake, spec):
-    """OpenRouter returns the reasoning in `reasoning`, and takes it back in `reasoning_content` (measured on
-    qwen/qwen4-35b-a3b: +480 prompt tokens either way); Hank keeps it as reasoning_content."""
+def test_the_reasoning_goes_back_under_the_key_it_came_in(tmp_path, fake, spec):
+    """OpenRouter, vLLM, Ollama's /v1 and Groq return the reasoning in `reasoning`; Ollama's /v1 reads only
+    `reasoning` back (its Message struct has no reasoning_content) and Groq documents only `reasoning` on input. So
+    Hank sends it back, and measures it, in the field it came in: reasoning_content only where it came as such."""
     script, seen, _, url = fake
-    openrouter = [reasoned(c, field="reasoning") for c in (WRITE, WRITE, FINISH)]
-    script += [openrouter[0], prompt(120), prompt(590), openrouter[1], openrouter[2]]
+    routed = [reasoned(c, field="reasoning") for c in (WRITE, WRITE, FINISH)]
+    script += [routed[0], prompt(120), prompt(590), routed[1], routed[2]]
     r = hank(tmp_path, url, "run", spec)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert len(measures(seen)) == 2 and len(resent(seen[3])) == 1 and len(resent(seen[4])) == 2, seen[4]
-    assert not [m for s in seen for m in s["messages"] if "reasoning" in m], "sent back as reasoning_content only"
+    turn = next(m for m in seen[2]["messages"] if m["role"] == "assistant")
+    assert len(turn["reasoning"]) >= 1500, "the measure uses the field the server returned"
+    assert len(resent(seen[3], "reasoning")) == 1 and len(resent(seen[4], "reasoning")) == 2, seen[4]
+    assert not [m for s in seen for m in s["messages"] if "reasoning_content" in m], "never renamed"
     assert measured(tmp_path) == [{"value": True, "growth": 470}]
 
 

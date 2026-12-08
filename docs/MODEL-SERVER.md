@@ -19,9 +19,9 @@ then the machine. With `--json` each check names its model in "model" (none for 
 - **effort**: the reasoning levels the chat template takes, when the server reports its template (llama.cpp's
   `/props`); else which request field makes the model think less (see below).
 - **send_reasoning**: whether the chat template renders the reasoning Hank sends back — two POSTs of the same short
-  history, without then with `reasoning_content`; growth in prompt tokens says it keeps it. With `auto`, the
-  default, a run makes the same measure itself. The reasoning Hank keeps is the reply's `reasoning_content`, or its
-  `reasoning` (OpenRouter's field); it goes back as `reasoning_content`.
+  history, without then with the reasoning, in the field the server returned it in; growth in prompt tokens says it
+  keeps it. With `auto`, the default, a run makes the same measure itself. The reasoning Hank keeps is the reply's
+  `reasoning_content` or `reasoning`, and it goes back under the same key ([by server](#reasoning-fields-by-server)).
 - **vision**: one request with a small inline image and max_tokens 1 — does the server accept images?
 - **context**: where the context size is read from (table below).
 - **quantization**: what the server reports about the loaded model's quantization.
@@ -86,7 +86,7 @@ template).
 
 Measured on inkling-2-mini through LM Studio: `reasoning_content` sent back reaches the model (+470 prompt tokens for
 about 420 tokens of reasoning), so Hank runs it with `send_reasoning: true`. The doctor learns this by sending the same
-short history twice — without then with `reasoning_content` — and comparing the prompt tokens; a growth of at least 100
+short history twice — without then with the reasoning — and comparing the prompt tokens; a growth of at least 100
 says the chat template renders it.
 
 `send_reasoning: auto`, the default, spares the setting: the first time a run would send the model's reasoning
@@ -100,6 +100,34 @@ OpenRouter returns the reasoning in `reasoning`, and Hank keeps that field too (
 `reasoning_content`, so `auto` never had anything to send there). Measured on 2026-12-08 with qwen/qwen4-35b-a3b
 (provider Makora): the reasoning of an earlier turn adds 480 prompt tokens whether it goes back as
 `reasoning_content`, `reasoning` or `reasoning_details`, the same growth as on llama.cpp, so `auto` turns it on.
+
+### Reasoning fields by server
+
+Servers differ in the field they return the reasoning in, and in the field they read back: Ollama's OpenAI-compatible
+endpoint reads only `reasoning`, and drops `reasoning_content` without an error. So Hank sends the reasoning back under
+the key it came in, and its measure uses that key too. What each server's documentation or source code said on
+2026-12-08 (a Hank research run on Qwen4 through OpenRouter, every quote checked on its page; the rows that say
+"measured" were measured here):
+
+| Server | Returns it in | Reads it back | Source |
+| --- | --- | --- | --- |
+| llama.cpp | `reasoning_content` (`--reasoning-format`) | `reasoning_content`, when the chat template keeps reasoning (since January 2026); measured: +480 prompt tokens with Qwen4 GSQ | [server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), [PR #18994](https://github.com/ggml-org/llama.cpp/pull/18994) |
+| vLLM | `reasoning` (`--reasoning-parser`) | `reasoning`, and `reasoning_content` renamed to it (since May 2026) | [reasoning outputs](https://docs.vllm.ai/en/latest/features/reasoning_outputs/), [PR #42664](https://github.com/vllm-project/vllm/pull/42664) |
+| SGLang | `reasoning_content` (`--reasoning-parser`) | either, passed to the chat template | [separate reasoning](https://docs.sglang.io/docs/advanced_features/separate_reasoning), [protocol.py](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/entrypoints/openai/protocol.py) |
+| LM Studio | `reasoning_content`; `reasoning` for gpt-oss | not documented; measured: +470 prompt tokens with inkling-2-mini | [API changelog](https://lmstudio.ai/docs/developer/api-changelog) |
+| Ollama, `/v1` | `reasoning` (`message.thinking` on its native `/api/chat`) | `reasoning` only, when the template renders `.Thinking`; `reasoning_content` is dropped | [openai.go](https://github.com/ollama/ollama/blob/main/openai/openai.go), [thinking](https://docs.ollama.com/capabilities/thinking) |
+| TGI | inside the content | nothing: its messages have no such field | [router/src/lib.rs](https://github.com/huggingface/text-generation-inference/blob/main/router/src/lib.rs) |
+| OpenRouter | `reasoning` (and `reasoning_details`) | `reasoning`, `reasoning_details` or `reasoning_content`; measured: +480 with Qwen4 through Makora | [reasoning tokens](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) |
+| DeepSeek API | `reasoning_content` | ignored without tools; with tools required in every later request, else error 400 | [thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/) |
+| Fireworks AI | `reasoning_content` | required for interleaved thinking; ignored by models without it | [reasoning](https://docs.fireworks.ai/guides/reasoning) |
+| Together AI | `reasoning` or `reasoning_content`, by model | "under the same key" | [reasoning](https://docs.together.ai/docs/inference/chat/reasoning) |
+| Groq | `reasoning` (`reasoning_format: parsed`) | `reasoning` is the only field its request documents | [reasoning](https://console.groq.com/docs/reasoning), [OpenAI compatibility](https://console.groq.com/docs/openai) |
+| LiteLLM proxy | `reasoning_content` | documented only for Anthropic's `thinking_blocks` | [reasoning content](https://docs.litellm.ai/docs/reasoning_content) |
+
+Not tried with Hank: the DeepSeek API with tools. Its documentation refuses a request whose earlier tool-calling turn
+lacks its reasoning, and the first request of the measure is such a request, so `auto` should come out off there: set
+`send_reasoning: true` for it. Hank still drops the reasoning of turns before the last user message (a foreman answer,
+a nudge), and whether the API accepts that is untested.
 
 ## Quantization
 

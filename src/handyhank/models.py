@@ -202,9 +202,12 @@ def reply_room(m):
     )
 
 
-def reasoning_growth(m):
+REASONING_FIELDS = ("reasoning_content", "reasoning")  # where servers return the reasoning, and read it back
+
+
+def reasoning_growth(m, field="reasoning_content"):
     """Prompt tokens the reasoning of an earlier turn adds: the same short history POSTed twice, without then with
-    `reasoning_content`; None when a request fails or an answer has no prompt_tokens."""
+    the reasoning in field; None when a request fails or an answer has no prompt_tokens."""
     call = {
         "id": "call_1",
         "type": "function",
@@ -215,7 +218,7 @@ def reasoning_growth(m):
     for with_reasoning in (False, True):
         assistant = {"role": "assistant", "content": "", "tool_calls": [call]}
         if with_reasoning:
-            assistant["reasoning_content"] = REASONING
+            assistant[field] = REASONING
         body = {
             "model": m["model"],
             "temperature": m["temperature"],

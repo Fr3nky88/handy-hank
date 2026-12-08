@@ -205,11 +205,11 @@ def test_resend_reasoning_the_template_drops(tmp_path, fake):
 
 def test_resend_reasoning_returned_in_reasoning_as_openrouter_does(tmp_path, fake):
     script, seen, _, url = fake
-    script += [reasoned("reasoning"), prompt(120), prompt(590)]  # Hank keeps it and sends it back as reasoning_content
+    script += [reasoned("reasoning"), prompt(120), prompt(590)]  # Hank sends it back in the field it came in
     c = doctor(tmp_path, url, "send_reasoning")[1]["send_reasoning"]
     assert c["status"] == "ok" and c["value"] is True and "+470 prompt tokens" in c["detail"], c
     turn = next(m for m in seen[2]["messages"] if m["role"] == "assistant")
-    assert len(turn["reasoning_content"]) >= 1500, turn
+    assert len(turn["reasoning"]) >= 1500 and "reasoning_content" not in turn, turn
 
 
 def test_resend_unknown_without_usage_or_reasoning(tmp_path, fake):

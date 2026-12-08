@@ -16,7 +16,18 @@ from pathlib import Path
 from typing import Annotated
 
 from .config import CFG, RUNS_DIR
-from .models import ASSUMED, RENDERED, STALL, context_window, headers, limits, reasoning_growth, reply_room, resolve
+from .models import (
+    ASSUMED,
+    REASONING_FIELDS,
+    RENDERED,
+    STALL,
+    context_window,
+    headers,
+    limits,
+    reasoning_growth,
+    reply_room,
+    resolve,
+)
 from .prompts import brief_first_message, brief_system_prompt, first_message, system_prompt
 from .secrets import values as secret_values
 from .stall import diagnose, stalled, step_key
@@ -156,10 +167,10 @@ def size(messages: list) -> int:
     return sum(len(m["content"]) if isinstance(m["content"], str) else 3000 for m in messages)
 
 
-def resends(messages: list) -> bool:
-    """True when a message after the last user message carries reasoning_content: the reasoning llm() would send."""
+def resent_field(messages: list) -> str | None:
+    """The field of the reasoning llm() would send: of a message after the last user message; None if there is none."""
     last_user = max((i for i, msg in enumerate(messages) if msg["role"] == "user"), default=-1)
-    return any(msg.get("reasoning_content") for msg in messages[last_user + 1 :])
+    return next((k for msg in messages[last_user + 1 :] for k in REASONING_FIELDS if msg.get(k)), None)
 
 
 def llm(m, messages: list, tools: list, room=None) -> dict:
@@ -172,7 +183,7 @@ def llm(m, messages: list, tools: list, room=None) -> dict:
     last_user = max((i for i, msg in enumerate(messages) if msg["role"] == "user"), default=-1)
     keep = m["send_reasoning"] is True  # reasoning of the current tool chain only, and only when asked for
     outgoing = [
-        x if keep and i > last_user else {k: v for k, v in x.items() if k != "reasoning_content"}
+        x if keep and i > last_user else {k: v for k, v in x.items() if k not in REASONING_FIELDS}
         for i, x in enumerate(messages)
     ]
     req = urllib.request.Request(
@@ -444,9 +455,9 @@ class Agent:
             self.st["ring"] = []  # stall detection looks at the steps since the last foreman message
         return False
 
-    def measure_reasoning(self) -> None:
+    def measure_reasoning(self, field: str) -> None:
         """Measure once whether the chat template renders the reasoning: send_reasoning becomes True or False."""
-        growth = reasoning_growth(self.model)
+        growth = reasoning_growth(self.model, field)
         keep = growth is not None and growth >= RENDERED
         self.model = {**self.model, "send_reasoning": keep}  # the run measures once
         self.run.event("send_reasoning", value=keep, growth=growth)
@@ -460,8 +471,8 @@ class Agent:
         room = reply_room(self.model)
         if st["cuts"]:  # after a cut, a quarter of the room: a cut that leads nowhere costs less
             room = min(max(room // 4, 1024), room)
-        if self.model["send_reasoning"] == "auto" and resends(msgs):
-            self.measure_reasoning()
+        if self.model["send_reasoning"] == "auto" and (field := resent_field(msgs)):
+            self.measure_reasoning(field)
         reply = llm(self.model, msgs, self.schemas, room=room)
         usage = reply.get("usage") or {}
         if usage.get("prompt_tokens"):
@@ -505,8 +516,8 @@ class Agent:
             st["cuts"] += 1
         else:
             st["cuts"] = 0
-        reasoning = message.get("reasoning_content") or message.get("reasoning") or ""  # OpenRouter says reasoning
-        reasoning = reasoning if isinstance(reasoning, str) else ""
+        field = next((k for k in REASONING_FIELDS if isinstance(message.get(k), str) and message[k]), None)
+        reasoning = message[field] if field else ""  # OpenRouter, vLLM, Ollama's /v1 and Groq say reasoning
         content = message.get("content") or ""
         if cut and reasoning:  # a cut reply keeps its draft, so the next turn continues from it
             content += ("\n" if content else "") + reasoning[-4000:]
@@ -515,7 +526,7 @@ class Agent:
                 "role": "assistant",
                 "content": content,
                 **({"tool_calls": calls} if calls else {}),
-                **({"reasoning_content": reasoning} if reasoning else {}),  # the field OpenRouter takes back too
+                **({field: reasoning} if reasoning else {}),  # back under the key it came in: Ollama reads no other
             }
         )
         if not calls:
