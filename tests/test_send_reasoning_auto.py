@@ -13,10 +13,10 @@ WRITE = call("write_file", path="hello.txt", content="hi\n")
 FINISH = call("finish", summary="ok")
 
 
-def reasoned(*calls):
-    """A reply with its reasoning apart, as llama.cpp's server sends it."""
+def reasoned(*calls, field="reasoning_content"):
+    """A reply with its reasoning apart, as llama.cpp's server sends it (OpenRouter: field reasoning)."""
     answer = reply(list(calls))
-    answer["choices"][0]["message"]["reasoning_content"] = THOUGHT
+    answer["choices"][0]["message"][field] = THOUGHT
     return answer
 
 
@@ -46,6 +46,19 @@ def test_auto_measures_once_and_sends_back_what_the_template_renders(tmp_path, f
     assert without["messages"] == [plain if m is turn else m for m in with_["messages"]]
     assert without["model"] == "fake" and with_["max_tokens"] == 1
     assert len(resent(seen[3])) == 1 and len(resent(seen[4])) == 2, "the chain's reasoning goes back"
+    assert measured(tmp_path) == [{"value": True, "growth": 470}]
+
+
+def test_the_reasoning_field_of_openrouter_is_kept_and_sent_back_too(tmp_path, fake, spec):
+    """OpenRouter returns the reasoning in `reasoning`, and takes it back in `reasoning_content` (measured on
+    qwen/qwen4-35b-a3b: +480 prompt tokens either way); Hank keeps it as reasoning_content."""
+    script, seen, _, url = fake
+    openrouter = [reasoned(c, field="reasoning") for c in (WRITE, WRITE, FINISH)]
+    script += [openrouter[0], prompt(120), prompt(590), openrouter[1], openrouter[2]]
+    r = hank(tmp_path, url, "run", spec)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(measures(seen)) == 2 and len(resent(seen[3])) == 1 and len(resent(seen[4])) == 2, seen[4]
+    assert not [m for s in seen for m in s["messages"] if "reasoning" in m], "sent back as reasoning_content only"
     assert measured(tmp_path) == [{"value": True, "growth": 470}]
 
 

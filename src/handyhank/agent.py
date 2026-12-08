@@ -505,7 +505,8 @@ class Agent:
             st["cuts"] += 1
         else:
             st["cuts"] = 0
-        reasoning = message.get("reasoning_content") or ""
+        reasoning = message.get("reasoning_content") or message.get("reasoning") or ""  # OpenRouter says reasoning
+        reasoning = reasoning if isinstance(reasoning, str) else ""
         content = message.get("content") or ""
         if cut and reasoning:  # a cut reply keeps its draft, so the next turn continues from it
             content += ("\n" if content else "") + reasoning[-4000:]
@@ -514,7 +515,7 @@ class Agent:
                 "role": "assistant",
                 "content": content,
                 **({"tool_calls": calls} if calls else {}),
-                **({"reasoning_content": message["reasoning_content"]} if message.get("reasoning_content") else {}),
+                **({"reasoning_content": reasoning} if reasoning else {}),  # the field OpenRouter takes back too
             }
         )
         if not calls:

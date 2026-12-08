@@ -1303,6 +1303,12 @@ sent back and the self review on.
   - `hank doctor` says "renders the reasoning of earlier turns (+480 prompt tokens); auto sends it back".
   - A small run measured once, at its second request ("send_reasoning auto: on"), then sent the reasoning back.
 
+**OpenRouter.** Hank kept only `reasoning_content`, and OpenRouter returns the reasoning in `reasoning`: 0 of 219
+assistant turns of the OpenRouter runs had any reasoning stored, so `auto` never measured there. Probed on 2026-12-08,
+qwen/qwen4-35b-a3b (provider Makora): the short history grows from 217 to 697 prompt tokens with the reasoning sent
+back as `reasoning_content`, `reasoning` or `reasoning_details`. Hank now keeps the `reasoning` field too, and sends it
+back as `reasoning_content`.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`

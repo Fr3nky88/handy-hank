@@ -262,11 +262,12 @@ def _effort(m, body, data, reasoning_value):
 def _send_reasoning(m, reasoning_value):
     """Does the chat template render the reasoning Hank sends back? Two POSTs of the same short history, first without
     the reasoning, then with it; growth in prompt tokens says whether the template keeps it."""
-    if reasoning_value != "reasoning_content":
+    if reasoning_value not in ("reasoning_content", "reasoning"):  # Hank sends either back as reasoning_content
         return check(
             "send_reasoning",
             "unknown",
-            "the probe saw no reasoning_content (the only reasoning Hank sends back)",
+            "the probe saw no reasoning apart from the answer (in reasoning_content or reasoning), the only reasoning "
+            "Hank sends back",
         )
     growth = models.reasoning_growth(m)
     if growth is None:

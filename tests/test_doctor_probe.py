@@ -203,16 +203,24 @@ def test_resend_reasoning_the_template_drops(tmp_path, fake):
     assert "set send_reasoning: auto" in c["fix"] and "auto is the default" in c["fix"], c
 
 
-def test_resend_unknown_without_usage_or_reasoning_content(tmp_path, fake):
+def test_resend_reasoning_returned_in_reasoning_as_openrouter_does(tmp_path, fake):
+    script, seen, _, url = fake
+    script += [reasoned("reasoning"), prompt(120), prompt(590)]  # Hank keeps it and sends it back as reasoning_content
+    c = doctor(tmp_path, url, "send_reasoning")[1]["send_reasoning"]
+    assert c["status"] == "ok" and c["value"] is True and "+470 prompt tokens" in c["detail"], c
+    turn = next(m for m in seen[2]["messages"] if m["role"] == "assistant")
+    assert len(turn["reasoning_content"]) >= 1500, turn
+
+
+def test_resend_unknown_without_usage_or_reasoning(tmp_path, fake):
     script, seen, _, url = fake
     script += [reasoned(), prompt(None), prompt(None)]
     c = doctor(tmp_path, url, "send_reasoning")[1]["send_reasoning"]
     assert c["status"] == "unknown" and c["value"] is None and "prompt_tokens" in c["detail"], c
     sent = len(seen)
-    for answer in (reasoned("reasoning"), ping()):  # Hank sends back reasoning_content only
-        script.append(answer)
-        c = doctor(tmp_path, url, "send_reasoning")[1]["send_reasoning"]
-        assert c["status"] == "unknown" and c["value"] is None and "reasoning_content" in c["detail"], c
+    script.append(ping())  # no reasoning apart from the answer: nothing Hank would send back
+    c = doctor(tmp_path, url, "send_reasoning")[1]["send_reasoning"]
+    assert c["status"] == "unknown" and c["value"] is None and "reasoning_content or reasoning" in c["detail"], c
     assert not [s for s in seen[sent:] for m in s["messages"] if m["role"] == "assistant"]  # no request for it
     c = doctor(tmp_path, DEAD, "send_reasoning")[1]["send_reasoning"]
     assert c["status"] == "unknown" and c["detail"] == "no reply from the model", c
