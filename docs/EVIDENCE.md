@@ -1309,6 +1309,42 @@ qwen/qwen4-35b-a3b (provider Makora): the short history grows from 217 to 697 pr
 back as `reasoning_content`, `reasoning` or `reasoning_details`. Hank now keeps the `reasoning` field too, and sends it
 back as `reasoning_content`.
 
+## A/B round 3: Hank 1.5.0 with its reasoning sent back (2026-12-08)
+
+The same sqlite-extras task with `bench/ab.py`, the Hank arm only. It is compared with the four Opus-alone cells of the
+A/B above: 17,228 output and 1.04M input tokens on average, every one passing.
+- **Hank 1.5.0.** The model's reasoning goes back to it (`send_reasoning: auto`, measured on at +480 prompt tokens).
+  The self review is on, with `max_steps: 100`.
+- **The foreman** got the 1.5.0 skill, which asks it to send bugs back with `hank resume`.
+- **"After the run"** starts at the first call that reads the run's result.
+
+| Hank's model | passed | Opus output tokens | Opus input tokens | input before the run / after | calls | minutes |
+|---|---|---|---|---|---|---|
+| Qwen4 GSQ IQ2_S, llama.cpp on this machine, 64k, xhigh | pass | 9,187 | 554k | 247k / 307k | 16 | 24.4 |
+| Qwen4 through OpenRouter (Hank `71774ab`) | pass | 7,454 | 576k | 248k / 327k | 17 | 10.9 |
+| Qwen4 through OpenRouter | pass | 11,448 | 897k | 179k / 719k | 23 | 18.7 |
+
+**Against Opus alone, on average:** output -46% (9,363 tokens) and input -35% (676k). By cell, output was -47%, -57% and
+-34%, and input -47%, -45% and -14%. The minutes went the other way: Opus alone took about 3.
+
+**Hank's work was right by itself in two cells of three.** In rounds 1 and 2 (reasoning not kept), the foreman had
+finished Hank's work in all four cells. In the first two cells here, the foreman changed no code.
+
+**The third cell's miss.** Rows without extras got `[]`, where the Python API and the hidden checks want NULL.
+- That foreman's spec said only that "rows without extras do not need the key".
+- The first OpenRouter cell's spec said they "get no such key", and its own check script tested it.
+- The foreman fixed it itself: the value, two needless signature defaults and the formatting. It did not send it back
+  with `hank resume` as the skill asks, so 80% of its input came after the run, as in rounds 1 and 2.
+
+**Hank's side:**
+- **Local cell:** 83 requests, 3.13M tokens read and 39.8k generated. Its run paused at the end when its 64k context
+  filled with the reasoning sent back; the work was done.
+- **OpenRouter cells:** 72 and 130 requests, 2.38M and 6.72M tokens read (92% and 89% from the cache), 24.8k and 155k
+  generated. The second had 10 replies cut or without a tool call.
+
+A second local cell is not counted: other programs filled the machine's memory, and llama-server died after 12
+minutes. The limit: three runs, one task.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`

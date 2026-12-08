@@ -486,8 +486,12 @@ commands with docs and tests, 11,500 lines. Hank ran Qwen4-35B-A3B through OpenR
   input +18%).
 - On long-chain, the foreman generated 57% fewer output tokens and cost 17% less, every run passing.
 
-The less the foreman checks, the less it spends: on real code, delegating to Hank saves little once the review is
-thorough. Details: [EVIDENCE](docs/EVIDENCE.md), "A/B: brief and Hank against Opus alone".
+- **With Hank 1.5.0** (2026-12-08: the model's reasoning sent back, the self review on), three runs passed. The
+  foreman generated 46% fewer output tokens and read 35% fewer input tokens than Opus alone, and changed no code in two
+  of the three.
+
+The less the foreman checks, the less it spends, and the more often Hank's work is right by itself, the less checking
+costs. Details: [EVIDENCE](docs/EVIDENCE.md), "A/B: brief and Hank against Opus alone" and "A/B round 3".
 
 ### The brief: the foreman's spec with a map and without
 
