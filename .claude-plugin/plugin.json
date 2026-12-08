@@ -1,6 +1,6 @@
 {
   "name": "handy-hank",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Delegate work to Hank, a coding agent that runs a local LLM on your machine, then review what it did.",
   "author": {"name": "Fr3nky88"},
   "homepage": "https://github.com/Fr3nky88/handy-hank",

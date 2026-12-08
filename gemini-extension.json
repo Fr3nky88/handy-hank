@@ -1,6 +1,6 @@
 {
   "name": "handy-hank",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Delegate work to Hank, a coding agent that runs a local LLM on your machine, then review what it did.",
   "mcpServers": {"hank": {"command": "hank", "args": ["mcp"], "timeout": 600000}}
 }
