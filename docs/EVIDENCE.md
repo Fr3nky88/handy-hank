@@ -1207,8 +1207,28 @@ same server, back to back:
 - **The cost.** It adds 27 steps (about 2 per run) and 29% more local tokens, mostly in long-chain, whose diff is
   14,000 to 15,000 characters. The minutes did not grow: 12.1 against 13.4 is within the spread between passes.
 - **What the bench cannot show.** Every run passes with the review off too, so the bench cannot show a defect it
-  catches. That needs a task whose checks pass while the code misses the goal, such as sqlite-extras, where a light
-  review let the bulk `--extras-key` bug through in the A/B. Not measured yet.
+  catches. That needs a task whose checks pass while the code misses the goal.
+
+**On a real task: sqlite-extras.** The task was spec B of task 28, whose checks do not try `--empty-null` together
+with `--extras-key`. Hank ran alone on the same local Qwen4, with 100 steps, the review off and on in turn. The hidden
+checks of `bench/sqlite-extras` ran after each run.
+
+| run | self_review | ended | steps | minutes | hidden checks |
+|---|---|---|---|---|---|
+| 1 | off | paused, 99 of 100 steps | 99 | 13.9 | fail: insert and upsert raise a TypeError, no docs |
+| 2 | on | done | 94 | 8.9 | fail: `--empty-null` is lost with `--extras-key` |
+| 3 | off | done | 53 | 4.7 | the same bug |
+| 4 | on | done | 54 | 4.6 | the same bug |
+
+- **The review did not catch the bug: 0 of 2.** In run 2 it went through the goal's items with their line numbers
+  and marked the row builder done. The new block rebuilds each row with `dict(zip(headers, row))`, which replaces
+  the rows that `--empty-null` had just built. git diff shows 3 lines of context, and the `--empty-null` branch lay
+  outside them, so the review saw only the new code, which looks right on its own.
+- **In run 4 it found a gap.** The goal asks for a test of each option on upsert, and `--ignore-extras` had none,
+  so the review added one.
+- **What it catches.** As built, the self review catches an item of the goal that was left out. It does not catch a
+  clash with code that the diff does not show. Not tried yet: a diff with more context, such as the whole function,
+  at the cost of more local tokens.
 
 ## Judge checks (task 14)
 
