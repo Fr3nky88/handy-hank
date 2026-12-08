@@ -30,7 +30,7 @@ in [EVIDENCE](EVIDENCE.md). This is what comes next, roughly in order.
    measured on tasks it was not written for. Done in issue #12: the project's own formatter runs after each edit; the
    guards look at the effect of a step, not the shape of its command; a command that puts changed files back to an older
    version is named, with a saved copy to restore. On `bench/` before and after: 20/20 runs passed in each, the cost
-   within the spread between runs (docs/EVIDENCE.md).
+   within the spread between runs (docs/EVIDENCE.md). The self-review of the diff is `self_review: true` (#17).
 6. **Speed.**
    - Streaming with an idle timeout.
    - Old tool outputs collapsed to one line, measured against the prompt cache.

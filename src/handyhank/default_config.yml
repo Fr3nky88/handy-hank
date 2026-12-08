@@ -6,6 +6,7 @@ vision: false
 language: en
 web_search:
   backend: foreman
+# self_review: true  # once, before the finish that ends the run, the model compares its diff with the goal
 
 # Several OpenAI-compatible endpoints (optional). The top level keeps working as a single "default" model;
 # with `models`, the spec's `model:` picks one and `default_model` is used when it does not say.

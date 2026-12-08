@@ -760,6 +760,24 @@ def diff_lines(wt, changed, base):
     return total if counted or not changed else None
 
 
+def run_diff(wt, changed, base):
+    """The run's diff as text: for each changed path, in sorted order, the diff against the run's start."""
+    parts = []
+    for rel in sorted(changed):
+        if changed[rel] is None:  # a file that did not exist before the run
+            if not Path(wt, rel).exists():  # made and deleted again by the run: nothing to show
+                continue
+            args = ["--no-index", "--", "/dev/null", rel]  # git exits 1 when there is a difference: not an error
+        elif base:
+            args = [base, "--", rel]
+        else:
+            parts.append(f"{rel}: changed (no commit to compare with)\n")
+            continue
+        r = subprocess.run(["git", "diff", *args], cwd=wt, capture_output=True, text=True, errors="replace")
+        parts.append(r.stdout)
+    return "".join(parts)
+
+
 def output_sizes(spec, wt):
     """The spec's outputs (paths relative to the project) and their sizes in bytes; None for a missing file."""
     paths = {p: Path(wt, p) for p in spec.get("outputs", [])}

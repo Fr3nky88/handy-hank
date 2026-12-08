@@ -34,6 +34,7 @@ from .tools import (
     offered,
     outside_spec,
     run_checks,
+    run_diff,
     work_state,
 )
 from .util import cut
@@ -82,6 +83,11 @@ INTERRUPTED = "Interrupted: the run was stopped before this call finished."
 STATIC_REFUSED = (
     "FINISH REFUSED: the static check finds errors this run added to the files it changed:\n{errors}\n"
     "Fix them, then call finish again."
+)
+SELF_REVIEW = (
+    "SELF REVIEW: the checks pass. Before you finish, compare your work with the task. For each requirement of the "
+    'goal below (each "must" and "do not", each item of a list), name the line of the diff that meets it '
+    "(path:line), or fix what is missing. Then call finish again.\n\nGOAL:\n{goal}\n\nDIFF:\n{diff}"
 )
 MAX_NO_TOOL = 15
 TOKENS_PER_CHAR = 0.3  # first guess; replaced by the ratio the server reports after each request
@@ -321,7 +327,25 @@ class Agent:
         if errs:
             self.run.event("static", errors=len(errs))
             return STATIC_REFUSED.format(errors="\n".join(errs[:30]))
+        review = self.self_review()
+        if review is not None:
+            return review
         raise Finished(summary, result)
+
+    def self_review(self) -> str | None:
+        """The self review message when it is asked: on (the spec's value, else the config's), not yet asked in
+        this run, and this finish would end the run. None otherwise."""
+        on = self.spec["self_review"] if "self_review" in self.spec else CFG.get("self_review", False)
+        steps = self.spec.get("steps") or []
+        if not on or self.st.get("self_reviewed") or len(self.st["steps_done"]) + 1 < len(steps):
+            return None
+        self.st["self_reviewed"] = True
+        goals = [g.strip() for g in [self.spec.get("goal", ""), *(s.get("goal", "") for s in steps)] if g.strip()]
+        diff = run_diff(self.wt, self.st.get("changed", {}), self.st.get("base_commit", ""))
+        self.run.event("self_review", diff_chars=len(diff))
+        if len(diff) > 20000:
+            diff = diff[:20000] + "\n" + "(cut at 20000 characters: read the files for the rest)"
+        return SELF_REVIEW.format(goal="\n\n".join(goals), diff=diff)
 
     # --- loop
     def judge(self, check) -> tuple:

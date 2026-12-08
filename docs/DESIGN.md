@@ -34,6 +34,7 @@ files, web, browser, vision); what is task-specific lives in lessons and checks,
   `~/.local/share/handyhank/runs/<run-id>/` (`state.json`, `log.txt`, `report.md`, `tmp/`).
 - **Checks**: shell commands defined in the spec (build, tests, smoke tests). `finish` is refused until they all pass.
 - **Static check at finish**: before `finish` accepts the work, Hank runs a static check (ruff for Python, `node --check` for JavaScript, `bash -n` for shell, or the spec's `lint` mapping) on the files the run changed. An error the run added refuses the finish, as a failed check does; errors the file already had before the run do not count. `lint: false` turns the check off.
+- **Self review at finish**: with `self_review: true` (in the config, or in the spec, which wins), the first finish whose checks and static check pass and that would end the run returns a SELF REVIEW message instead of ending: the task's goal and the run's diff, cut at 20000 characters. The model compares them, fixes what is missing, and the next finish ends the run. It is off by default and costs only the local model's time.
 - **Questions**: when Hank needs a decision or a fact, `ask_foreman` pauses the run (exit code 3). The foreman answers
   with `hank resume <id> --answer-file f`. No polling.
 - **Lessons**: short facts in `lessons/<topic>.md` (user dir overrides package defaults), injected in the system

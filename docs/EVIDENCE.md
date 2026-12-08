@@ -1175,6 +1175,41 @@ Hank arm gets the skill users get (`skills/handy-hank/SKILL.md`) instead of the 
 Over the four Hank cells on sqlite-extras, each against the Opus-alone cell of the same run, the foreman's cost ran
 from 48% below to 2% above, and the less the foreman checked, the less it spent. The limit: two runs per cell, on one real task.
 
+## Self review at finish, built by Qwen4 on this machine (task 29, 2026-12-08)
+
+Issue #17. With `self_review: true`, the finish that would end the run, once its checks pass, answers with the task's
+goal and the run's diff, cut at 20,000 characters. The model compares them: it names the line that meets each
+requirement, or fixes what is missing. The next finish ends the run.
+
+**The build.** Hank 1.4.1 (runner `296c552`) on Qwen4-35B-A3B IQ2_S, served by llama-server on this machine at 64k.
+- One spec with a five-item checklist; the acceptance tests were the foreman's.
+- 27 steps, 9.6 minutes, 2.5 of them for the test suite at the start. 338k tokens read, 3.9k generated, no pause.
+- 48 lines in the four files the spec allowed.
+- The foreman's review took 0.8 minutes, verdict pass. Its short fixes:
+  - git's output is read with bad bytes replaced, since a file that is not UTF-8 would have raised in finish;
+  - the two git calls are folded into one;
+  - the config comment fits one line.
+
+**The bench, off and on.** The same install (`3d052a1` plus this change), the 7 tasks of issue #20 run twice, the
+same server, back to back:
+
+| self_review | passed | steps | minutes | tokens (local) | diff lines |
+|---|---|---|---|---|---|
+| off | 14/14 | 165 | 13.4 | 818,557 | 1,276 |
+| on | 14/14 | 192 | 12.1 | 1,055,659 | 1,169 |
+
+- **The model does review.** In 9 of the 14 reviews it named the lines that meet each requirement. In feature, for
+  example: "`--stopwords FILE` option: wordfreq/cli.py:31". In 4 (lint and video, both runs) it called finish again
+  without a word.
+- **2 of 14 reviews changed the code.** In api-change, in both runs, trip.py used its own km-to-miles factor. After
+  the review it uses geokit 2.0's `unit=` parameter, which the library's CHANGELOG describes. The tests passed before
+  and after.
+- **The cost.** It adds 27 steps (about 2 per run) and 29% more local tokens, mostly in long-chain, whose diff is
+  14,000 to 15,000 characters. The minutes did not grow: 12.1 against 13.4 is within the spread between passes.
+- **What the bench cannot show.** Every run passes with the review off too, so the bench cannot show a defect it
+  catches. That needs a task whose checks pass while the code misses the goal, such as sqlite-extras, where a light
+  review let the bulk `--extras-key` bug through in the A/B. Not measured yet.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`

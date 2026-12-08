@@ -170,6 +170,7 @@ The config file is `~/.config/handyhank/config.yml` (or `$HANDYHANK_CONFIG`); th
 | `retry_waits` | Waits between retries on server errors, in seconds (default: `[5, 20, 60]`) | `retry_waits: [5, 20, 60]` |
 | `format` | A formatter command per file suffix, with `{file}` for the file's path, run on each file Hank edits; an empty value turns one off (default: none — ruff, black, prettier, gofmt and rustfmt run when the project configures them) | `format: {.java: "google-java-format -i {file}"}` |
 | `lint` | A static check command per file suffix, with `{file}` for the file's path, run at finish on the files the run changed; only errors the run added count; an empty value turns one off; `false` turns the check off (default: ruff for Python, `node --check` for JavaScript, `bash -n` for shell) | `lint: {.py: "ruff check --select F {file}"}` |
+| `self_review` | Once per run, when the checks pass at the finish that would end it, the model gets the task's goal and the run's diff (cut at 20,000 characters) to compare them: it names the line that meets each requirement or fixes what is missing, then finishes. Costs only the local model's time (default: `false`) | `self_review: true` |
 
 Several endpoints — the top level keeps working as a single "default" model; with `models`, the spec's `model:` picks one and `default_model` sets the fallback:
 
@@ -256,6 +257,7 @@ The foreman writes the spec in YAML, outside the work folder. Every field (one l
 - `max_steps` — overrides the profile's steps per segment; the profile's other knobs (`max_explore`, `plan_every`, `max_segments`, the `stall_*` thresholds) can be overridden the same way. Example: `max_steps: 40`
 - `format` — a formatter command per file suffix for this task; it wins over the config's. Example: `format: {.py: "ruff format {file}"}`
 - `lint` — a static check command per file suffix for this task; it wins over the config's. Only errors the run added count; `false` turns the check off. Example: `lint: {.py: "ruff check --select F {file}"}`
+- `self_review` — the self review at finish (see the config table) for this task; it wins over the config's. Example: `self_review: true`
 
 Each check in `checks:` (and each step's own `checks:`) has a `name` and either a `cmd` or a `judge`:
 
