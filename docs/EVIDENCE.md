@@ -1175,6 +1175,16 @@ Hank arm gets the skill users get (`skills/handy-hank/SKILL.md`) instead of the 
 Over the four Hank cells on sqlite-extras, each against the Opus-alone cell of the same run, the foreman's cost ran
 from 48% below to 2% above, and the less the foreman checked, the less it spent. The limit: two runs per cell, on one real task.
 
+**Where the foreman's input went** (2026-12-08, from the four Hank cells' transcripts):
+- **Before `hank run`:** 126k to 235k tokens, 15 to 31% of the foreman's input. This covers reading the repo, the
+  brief and the spec.
+- **After the run:** the other 69 to 85%, in 7 to 25 calls of a growing context. In all four cells Hank's run had
+  paused with a failing test, and the foreman finished the work itself instead of answering with `hank resume`.
+- **For comparison:** Opus alone averaged 1.04M.
+
+Hank getting it right is the lever, and so is sending its mistakes back to it. A finished run can now be reopened
+with `hank resume`, and the skill asks for that, with a fix of a line or two left to the foreman.
+
 ## Self review at finish, built by Qwen4 on this machine (task 29, 2026-12-08)
 
 Issue #17. With `self_review: true`, the finish that would end the run, once its checks pass, answers with the task's

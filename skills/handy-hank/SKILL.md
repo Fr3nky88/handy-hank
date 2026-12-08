@@ -89,10 +89,15 @@ sandbox, run `hank doctor`: it probes the model and checks the machine, with a f
    - If the model server is down (the report says MODEL SERVER ERROR, or `hank doctor` fails on the model), ask the
      user whether to wait for it and resume, or to do the task yourself.
    - `hank watch <id>` follows a run.
-4. If the run is paused, reply with `hank resume <id> "your answer or instructions"`.
-5. Review what the checks cannot see: read `git diff` for scope, files the task did not ask for, and behaviour. The
-   report's "Notes for the review" lists the files outside the spec, a diff over budget and searches for the checks;
-   a spec can set its own `diff_budget`.
+4. If the run is paused, reply with `hank resume <id> "your answer or instructions"`. If it paused with a failing
+   check or test, name the failing case and where to look, rather than finishing the work yourself.
+5. Review what the checks cannot see: read `git diff` once for scope, files the task did not ask for, and behaviour,
+   and try the new option together with each option that shares its code path. The report's "Notes for the review"
+   lists the files outside the spec, a diff over budget and searches for the checks; a spec can set its own
+   `diff_budget`. When you find a bug or a wrong test, send it back: `hank resume <id> "what is wrong, where, and the
+   case that shows it"` also reopens a finished run, and its next finish runs the checks again. Fix it yourself only
+   when the fix is a line or two. On sqlite-utils the foreman took over from Hank in all four runs, and the calls
+   after the run took 69 to 85% of its input.
 6. Record your review with `hank verdict <id> pass|fail "note"` as soon as it is done: the time from the run's end
    to the verdict is the review, and `hank stats` shows its minutes and your tokens. `hank stats --card` shows each
    model's record.

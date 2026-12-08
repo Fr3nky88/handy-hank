@@ -125,11 +125,14 @@ def new_state(spec: dict, wt: str, run) -> dict:
     return st
 
 
+REVIEW = "FOREMAN REVIEW of your finished work: fix what it names, then call finish again (the checks run again).\n"
+
+
 def answer_pause(st: dict, answer: str) -> None:
     """Deliver the foreman's answer: the result of the pending tool call, or a user message if none is pending."""
     kind = st.pop("question_kind", "")
-    head = "SEARCH RESULTS (from the foreman):\n" if kind == "search" else "FOREMAN ANSWER:\n"
-    if kind == "budget":
+    head = {"search": "SEARCH RESULTS (from the foreman):\n", "review": REVIEW}.get(kind, "FOREMAN ANSWER:\n")
+    if kind in ("budget", "review"):
         st["segment"] += 1  # the answer grants one more segment
     if "pending_call" in st:
         st["messages"].append({"role": "tool", "tool_call_id": st.pop("pending_call"), "content": head + answer})

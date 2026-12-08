@@ -287,7 +287,7 @@ checks: [{name: all-tests, cmd: python3 -m unittest -q}]   # run when the last s
 |---|---|
 | `hank run spec.yml [--background]` | Start a task; prints the report at the end, or with `--background` the run id at once while the run goes on detached |
 | `hank brief "question" [--repo DIR] [--model NAME] [--background]` | Read the project and answer with a map of the code the question involves (files, functions, line numbers); a read-only run, so the foreman opens only the lines the map cites. See [When to ask for a brief](#when-to-ask-for-a-brief) |
-| `hank resume <id> [answer]` | Resume a task paused on a question (or with `--answer-file FILE`); `--background` as for run |
+| `hank resume <id> [answer]` | Resume a task paused on a question, or reopen a finished one with the review's findings: the model gets them as a FOREMAN REVIEW message and one more segment of steps, and its next finish runs the checks again (or with `--answer-file FILE`); `--background` as for run |
 | `hank say <id> [text]` | Queue a note for a running task, or `--stop` to stop it (a resumable pause); refused once the run has ended |
 | `hank verdict <id> pass\|fail [note]` | Record the foreman's verdict on a run after reviewing it |
 | `hank report <id>` | Print the full report of a run (stdout) |

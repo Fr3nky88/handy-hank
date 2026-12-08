@@ -188,6 +188,8 @@ def cmd_resume(a):
     if st["status"] == "running" and not alive(st.get("pid")):  # killed without a pause: kill -9, a closed session
         answer_open_calls(st["messages"], INTERRUPTED)
         st["status"] = "needs_input"
+    if st["status"] == "done":  # the foreman's review sends a finished run back to work
+        st.update(status="needs_input", question_kind="review")
     if st["status"] != "needs_input":
         sys.exit(f"task {a.id} is not waiting for an answer (status: {st['status']})")
     answer = Path(a.answer_file).read_text() if a.answer_file else (a.answer or "")

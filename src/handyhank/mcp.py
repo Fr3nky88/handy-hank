@@ -55,7 +55,8 @@ TOOLS = {
     ),
     "hank_report": tool("The report of a run that ended or paused: summary, checks, changed files.", ID, ["id"]),
     "hank_resume": tool(
-        "Answer a paused run (its question, or how to go on); it goes on in the background.",
+        "Answer a paused run (its question, or how to go on), or reopen a finished one with what the review found; "
+        "it goes on in the background.",
         {**ID, "answer": {"type": "string"}},
         ["id", "answer"],
     ),
