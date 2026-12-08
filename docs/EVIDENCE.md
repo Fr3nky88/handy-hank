@@ -1226,9 +1226,13 @@ checks of `bench/sqlite-extras` ran after each run.
   outside them, so the review saw only the new code, which looks right on its own.
 - **In run 4 it found a gap.** The goal asks for a test of each option on upsert, and `--ignore-extras` had none,
   so the review added one.
-- **What it catches.** As built, the self review catches an item of the goal that was left out. It does not catch a
-  clash with code that the diff does not show. Not tried yet: a diff with more context, such as the whole function,
-  at the cost of more local tokens.
+- **More context did not help.** Four more runs had the review on, with ten lines of context around each change
+  and a 30,000-character cap. The diffs were 28,600 to 29,800 characters, none of them cut, and each one showed the
+  `--empty-null` branch right above the new block. The bug stayed in all 4: each review went through the goal's
+  items and marked the row builder done. The model's reading is the limit, not the diff, so the change was dropped.
+- **What it catches.** The self review catches an item of the goal that was left out: a missing test, or a
+  simpler use of a library. It does not catch new code that undoes what an existing branch did: 0 of 6 runs on this
+  task.
 
 ## Judge checks (task 14)
 
