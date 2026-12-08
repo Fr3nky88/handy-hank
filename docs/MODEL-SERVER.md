@@ -16,7 +16,8 @@ then the machine. With `--json` each check names its model in "model" (none for 
   the server does not stream. The old measure, completion tokens over the probe's seconds, read 17.7 tokens/s for
   inkling-2-mini (79 tokens in 4.5 s), while it generates 31-43 tokens/s on long replies (task 21's log). Measured here
   on 2026-12-05: 40.7 tokens/s, first token in 0.16 s (66 tokens streamed).
-- **effort**: which request field makes the model think less (see below).
+- **effort**: the reasoning levels the chat template takes, when the server reports its template (llama.cpp's
+  `/props`); else which request field makes the model think less (see below).
 - **send_reasoning**: whether the chat template renders the reasoning Hank sends back — two POSTs of the same short
   history, without then with `reasoning_content`; growth in prompt tokens says it keeps it.
 - **vision**: one request with a small inline image and max_tokens 1 — does the server accept images?
@@ -71,6 +72,13 @@ changed the thinking; a line "Thinking effort level: 0.2" in the system prompt h
 runs each, a hint), and did nothing on a 3D prompt. The doctor tries the fields in order — reasoning_effort,
 chat_template_kwargs {enable_thinking: false}, think: false, reasoning {effort: none} — at half the probe's completion
 tokens, and reports the first that still calls the tool without being cut off.
+
+A chat template can take levels itself. Qwen4's checks `reasoning_effort` against xhigh, high, low and off, uses high
+when none is given, and puts the line "Reasoning effort is set to <level>." at the top of the prompt: a level, not a
+token budget. llama.cpp's server reports its template in `/props`, so the doctor reads the levels and the default
+there, says which level the model's extra_body sets, and sends no request. Set a level in the model's extra_body:
+`chat_template_kwargs: {reasoning_effort: xhigh}` (llama.cpp's server also passes a top-level `reasoning_effort` to the
+template).
 
 ## send_reasoning
 

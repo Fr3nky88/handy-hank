@@ -39,6 +39,8 @@ KNOBS = [  # the request fields tried in order by the effort check; true/false a
     {"think": False},  # Ollama
     {"reasoning": {"effort": "none"}},  # OpenRouter
 ]
+LEVELS_RE = re.compile(r"reasoning_effort\s+(?:not\s+)?in\s*[(\[]([^)\]]*)[)\]]")  # the levels a template takes
+DEFAULT_RE = re.compile(r"else\s+['\"]([^'\"]+)['\"]")  # the level a template uses when none is given
 REASONING = (
     "The user wants the ping tool called with the word hello, so I will call it now and wait for the answer. " * 20
 )
@@ -188,9 +190,53 @@ def _speed(m, body):
     return check("speed", "ok", detail, None, value)
 
 
+def _template_levels(m):
+    """The reasoning levels the server's chat template takes and its default; None when it reports no template."""
+    try:
+        req = urllib.request.Request(m["url"].split("/v1/")[0] + "/props", headers=models.headers(m))
+        with urllib.request.urlopen(req, timeout=5) as r:
+            answer = json.loads(r.read().decode(errors="replace"))
+        template = answer["chat_template"]
+    except Exception:  # no /props, no answer, no template
+        return None
+    if not isinstance(template, str):
+        return None
+    match = LEVELS_RE.search(template)
+    if match is None:
+        return None
+    levels = re.findall(r"['\"]([^'\"]+)['\"]", match[1])
+    if not levels:
+        return None
+    default = None
+    for line in template.splitlines():
+        found = DEFAULT_RE.search(line)
+        if "reasoning_effort" in line and found and found[1] in levels:
+            default = found[1]
+            break
+    return levels, default
+
+
 def _effort(m, body, data, reasoning_value):
     if data is None:
         return check("effort", "unknown", "no reply from the model")
+    levels = _template_levels(m)
+    if levels is not None:  # the template takes the levels itself: no request is sent
+        levels, default = levels
+        extra = m["extra_body"] or {}
+        kwargs = extra.get("chat_template_kwargs")
+        chosen = (kwargs.get("reasoning_effort") if isinstance(kwargs, dict) else None) or extra.get("reasoning_effort")
+        detail = f"the chat template takes reasoning_effort {', '.join(levels)}"
+        if default:
+            detail += f" (default {default})"
+        if chosen:
+            detail += f"; extra_body sets {chosen}"
+        fix = (
+            f"to choose how much the model thinks, add this to its extra_body in {USER_CONFIG_PATH}: "
+            f'{{"chat_template_kwargs": {{"reasoning_effort": "<level>"}}}}, with one of those levels'
+        )
+        return check(
+            "effort", "ok", detail, None if chosen else fix, {"levels": levels, "default": default, "set": chosen}
+        )
     choice = data["choices"][0]
     usage = data.get("usage") or {}
     completion = usage.get("completion_tokens")
