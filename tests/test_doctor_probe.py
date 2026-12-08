@@ -165,29 +165,42 @@ def test_resend_reasoning_the_template_renders(tmp_path, fake):
     script, seen, _, url = fake
     script += [reasoned(), prompt(120), prompt(590)]
     c = doctor(tmp_path, url, "send_reasoning")[1]["send_reasoning"]
-    assert c["status"] == "warn" and c["value"] is True and "+470" in c["detail"], c
-    assert "send_reasoning: true" in c["fix"], c
+    assert c["status"] == "ok" and c["value"] is True and c["fix"] is None, c  # auto, the default, sends it back
+    assert (
+        c["detail"]
+        == "the chat template renders the reasoning of earlier turns (+470 prompt tokens); auto sends it back"
+    )
     without, with_ = seen[1], seen[2]  # the same short history twice: without, then with the reasoning
     assert without["model"] == "fake" and without["max_tokens"] == with_["max_tokens"] == 1
     turn = next(m for m in with_["messages"] if m["role"] == "assistant")
     assert turn.get("tool_calls") and len(turn["reasoning_content"]) >= 1500
     plain = {k: v for k, v in turn.items() if k != "reasoning_content"}
     assert without["messages"] == [plain if m is turn else m for m in with_["messages"]]
-    script += [reasoned(), prompt(120), prompt(590)]
-    config = {"url": url, "model": "fake", "sandbox": False, "send_reasoning": True}
-    c = doctor(tmp_path, url, "send_reasoning", config=config)[1]["send_reasoning"]
-    assert c["status"] == "ok" and c["value"] is True and c["fix"] is None, c
+    for send, status in [(True, "ok"), (False, "warn")]:
+        script += [reasoned(), prompt(120), prompt(590)]
+        config = {"url": url, "model": "fake", "sandbox": False, "send_reasoning": send}
+        c = doctor(tmp_path, url, "send_reasoning", config=config)[1]["send_reasoning"]
+        assert c["status"] == status and c["value"] is True, c
+        assert c["detail"] == "the chat template renders the reasoning of earlier turns (+470 prompt tokens)", c
+    assert "set send_reasoning: auto" in c["fix"] and "auto is the default" in c["fix"], c
 
 
 def test_resend_reasoning_the_template_drops(tmp_path, fake):
     script, _, _, url = fake
     script += [reasoned(), prompt(120), prompt(122)]
-    config = {"url": url, "model": "fake", "sandbox": False, "send_reasoning": True}
-    c = doctor(tmp_path, url, "send_reasoning", config=config)[1]["send_reasoning"]
-    assert c["status"] == "warn" and c["value"] is False and "send_reasoning: false" in c["fix"], c
-    script += [reasoned(), prompt(120), prompt(122)]
     c = doctor(tmp_path, url, "send_reasoning")[1]["send_reasoning"]
     assert c["status"] == "ok" and c["value"] is False and c["fix"] is None, c
+    assert (
+        c["detail"]
+        == "the chat template drops the reasoning of earlier turns (+2 prompt tokens); auto does not send it"
+    )
+    for send, status in [(False, "ok"), (True, "warn")]:
+        script += [reasoned(), prompt(120), prompt(122)]
+        config = {"url": url, "model": "fake", "sandbox": False, "send_reasoning": send}
+        c = doctor(tmp_path, url, "send_reasoning", config=config)[1]["send_reasoning"]
+        assert c["status"] == status and c["value"] is False, c
+        assert c["detail"] == "the chat template drops the reasoning of earlier turns (+2 prompt tokens)", c
+    assert "set send_reasoning: auto" in c["fix"] and "auto is the default" in c["fix"], c
 
 
 def test_resend_unknown_without_usage_or_reasoning_content(tmp_path, fake):

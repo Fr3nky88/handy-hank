@@ -1234,6 +1234,65 @@ checks of `bench/sqlite-extras` ran after each run.
   simpler use of a library. It does not catch new code that undoes what an existing branch did: 0 of 6 runs on this
   task.
 
+## Why the self review missed the bug: the model's reasoning (2026-12-08)
+
+The section above ends with "the model's reading is the limit". Further tests showed the cause was the configuration.
+
+**Probes on the same server.**
+- The hunk alone, with any prompt and any effort: the bug was found 15 times out of 15.
+- The whole run's diff (29,600 characters) in a fresh context: found 0 of 2 times with ten lines of context and 1 of 1
+  with three. 3 of the 6 replies hit the 16,000-token reasoning cap.
+
+So the model can see the bug. In the run it thought too little to look.
+
+**What the chat template does.**
+- The template of Qwen4 GSQ takes `reasoning_effort` xhigh, high, low or off. It uses high when none is given, and
+  puts the line "Reasoning effort is set to high." at the top of the prompt.
+- Hank ran with `send_reasoning: false`. The template then renders every earlier turn of the tool chain with an
+  empty think block.
+- With that, the median reply was about 135 tokens.
+
+`hank doctor` had warned to set `send_reasoning: true` for this model.
+
+**sqlite-extras, the same spec, self review on.** Averages per run:
+
+| reasoning | passed (hidden checks) | steps | minutes | tokens read | generated | median reply |
+|---|---|---|---|---|---|---|
+| high (default), not sent back | 0/6 | 67 | 6.0 | 1.45M | 18.6k | ~135 |
+| xhigh, not sent back | 4/4 | 82 | 8.0 | 2.11M | 19.7k | ~165 |
+| high, sent back (`send_reasoning: true`) | 4/4 | 51.5 | 7.4 | 1.08M | 21.6k | ~295 |
+
+- **xhigh:** in one of the four runs the self review caught the bug ("with --empty-null and --extras-key together the
+  empty-null handling would be lost") and fixed it. The other three wrote it right before the review.
+- **Reasoning sent back:** all four wrote it right before the review, with fewer tokens than the default.
+
+**The bench, the 7 tasks twice, self review on:**
+
+| reasoning | passed | steps | minutes | tokens (local) |
+|---|---|---|---|---|
+| high, not sent back (above) | 14/14 | 192 | 12.1 | 1,055,659 |
+| high, sent back | 14/14 | 185 | 12.6 | 1,114,935 |
+| xhigh, sent back | 14/14 | 303 | 26.4 | 2,291,727 |
+
+- **Sending the reasoning back costs nothing on the easy tasks.** On sqlite-extras it fixed the bug.
+- **xhigh doubles the minutes and the tokens.** It gains nothing where every run already passes.
+
+The doctor now reads the template's levels (llama.cpp's `/props`). With `send_reasoning: auto`, now the default, a run
+measures whether the template renders the reasoning and sends it back only then.
+
+**The build of `auto` (task 31).** Built by Hank (runner `2e84979`) on the same Qwen4, at xhigh with its reasoning
+sent back and the self review on.
+- The spec gave the behaviour and the names, not the code. The acceptance tests were the foreman's.
+- 46 steps and 21.7 minutes, 2.7 of them for the test suite at the start. 1.33M tokens read (1.23M from the cache) and
+  12.4k generated. No pause.
+- The self review read a 15,900-character diff and changed nothing. The result matched the version the foreman had
+  tried before the run.
+- The foreman's one fix: the answer's usage is now read inside the `try`, so an answer that is not a JSON object
+  counts as a failed measure instead of failing the run.
+- Live on llama.cpp:
+  - `hank doctor` says "renders the reasoning of earlier turns (+480 prompt tokens); auto sends it back".
+  - A small run measured once, at its second request ("send_reasoning auto: on"), then sent the reasoning back.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`

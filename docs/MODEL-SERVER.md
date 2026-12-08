@@ -19,7 +19,8 @@ then the machine. With `--json` each check names its model in "model" (none for 
 - **effort**: the reasoning levels the chat template takes, when the server reports its template (llama.cpp's
   `/props`); else which request field makes the model think less (see below).
 - **send_reasoning**: whether the chat template renders the reasoning Hank sends back — two POSTs of the same short
-  history, without then with `reasoning_content`; growth in prompt tokens says it keeps it.
+  history, without then with `reasoning_content`; growth in prompt tokens says it keeps it. With `auto`, the
+  default, a run makes the same measure itself.
 - **vision**: one request with a small inline image and max_tokens 1 — does the server accept images?
 - **context**: where the context size is read from (table below).
 - **quantization**: what the server reports about the loaded model's quantization.
@@ -86,6 +87,13 @@ Measured on inkling-2-mini through LM Studio: `reasoning_content` sent back reac
 about 420 tokens of reasoning), so Hank runs it with `send_reasoning: true`. The doctor learns this by sending the same
 short history twice — without then with `reasoning_content` — and comparing the prompt tokens; a growth of at least 100
 says the chat template renders it.
+
+`send_reasoning: auto`, the default, spares the setting: the first time a run would send the model's reasoning
+back, Hank makes the same two requests (max_tokens 1) and sends it from then on only if the prompt grew by at
+least 100 tokens. The run's events record the result (`send_reasoning`, with the growth). A failed measure
+counts as off; `true` and `false` skip it. It matters: on 2026-12-08 Qwen4 GSQ on llama.cpp built the
+sqlite-extras feature right 4 times out of 4 with its reasoning sent back, and 0 out of 6 without (its
+template renders every earlier turn without it as an empty think block, and the model then thinks little).
 
 ## Quantization
 

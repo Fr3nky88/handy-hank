@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Annotated
 
 from .config import CFG, RUNS_DIR
-from .models import ASSUMED, STALL, context_window, headers, limits, reply_room, resolve
+from .models import ASSUMED, RENDERED, STALL, context_window, headers, limits, reasoning_growth, reply_room, resolve
 from .prompts import brief_first_message, brief_system_prompt, first_message, system_prompt
 from .secrets import values as secret_values
 from .stall import diagnose, stalled, step_key
@@ -153,6 +153,12 @@ def size(messages: list) -> int:
     return sum(len(m["content"]) if isinstance(m["content"], str) else 3000 for m in messages)
 
 
+def resends(messages: list) -> bool:
+    """True when a message after the last user message carries reasoning_content: the reasoning llm() would send."""
+    last_user = max((i for i, msg in enumerate(messages) if msg["role"] == "user"), default=-1)
+    return any(msg.get("reasoning_content") for msg in messages[last_user + 1 :])
+
+
 def llm(m, messages: list, tools: list, room=None) -> dict:
     body = {
         "model": m["model"],
@@ -161,7 +167,7 @@ def llm(m, messages: list, tools: list, room=None) -> dict:
     }
     body.update(m["extra_body"])
     last_user = max((i for i, msg in enumerate(messages) if msg["role"] == "user"), default=-1)
-    keep = m["send_reasoning"]  # reasoning of the current tool chain only, and only for models that use it
+    keep = m["send_reasoning"] is True  # reasoning of the current tool chain only, and only when asked for
     outgoing = [
         x if keep and i > last_user else {k: v for k, v in x.items() if k != "reasoning_content"}
         for i, x in enumerate(messages)
@@ -435,6 +441,15 @@ class Agent:
             self.st["ring"] = []  # stall detection looks at the steps since the last foreman message
         return False
 
+    def measure_reasoning(self) -> None:
+        """Measure once whether the chat template renders the reasoning: send_reasoning becomes True or False."""
+        growth = reasoning_growth(self.model)
+        keep = growth is not None and growth >= RENDERED
+        self.model = {**self.model, "send_reasoning": keep}  # the run measures once
+        self.run.event("send_reasoning", value=keep, growth=growth)
+        why = f"the reasoning adds {growth} prompt tokens" if growth is not None else "the measure failed"
+        self.run.log(f"send_reasoning auto: {'on' if keep else 'off'} ({why})")
+
     def request_reply(self, msgs):
         """Ask the model for its next reply and record the tokens and the reply event. Returns (choice, start time)."""
         st = self.st
@@ -442,6 +457,8 @@ class Agent:
         room = reply_room(self.model)
         if st["cuts"]:  # after a cut, a quarter of the room: a cut that leads nowhere costs less
             room = min(max(room // 4, 1024), room)
+        if self.model["send_reasoning"] == "auto" and resends(msgs):
+            self.measure_reasoning()
         reply = llm(self.model, msgs, self.schemas, room=room)
         usage = reply.get("usage") or {}
         if usage.get("prompt_tokens"):

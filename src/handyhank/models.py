@@ -23,6 +23,20 @@ PROFILES = {
     "large": {"max_steps": 200, "max_explore": None, "plan_every": 30, "max_segments": 4, "diff_budget": 1600, **STALL},
 }
 
+PING = {
+    "type": "function",
+    "function": {
+        "name": "ping",
+        "description": "Ping the server to check that tool calls work.",
+        "parameters": {"type": "object", "properties": {"word": {"type": "string"}}, "required": ["word"]},
+    },
+}
+ASK = {"role": "user", "content": 'Call the ping tool with the word "hello".'}
+REASONING = (
+    "The user wants the ping tool called with the word hello, so I will call it now and wait for the answer. " * 20
+)
+RENDERED = 100  # prompt tokens: REASONING adds at least this many when the template renders it
+
 
 def resolve(cfg, name=None):
     """One model from the config: defaults overridden by top-level settings and then by the named entry."""
@@ -47,7 +61,7 @@ def resolve(cfg, name=None):
         "api_key_env": None,
         "context_tokens": None,
         "extra_body": {},
-        "send_reasoning": False,
+        "send_reasoning": "auto",
         "retry_waits": [5, 20, 60],
         **base,
         **entry,
@@ -55,6 +69,8 @@ def resolve(cfg, name=None):
     }
     if m["profile"] not in PROFILES:
         raise ValueError(f"unknown profile '{m['profile']}' (configured profiles: {', '.join(PROFILES)})")
+    if m["send_reasoning"] not in (True, False, "auto"):
+        raise ValueError(f"send_reasoning of model '{name}' is {m['send_reasoning']!r}: use true, false or auto")
     return m
 
 
@@ -184,6 +200,40 @@ def reply_room(m):
     return min(
         int(m["max_tokens"]), context_window(m["url"], m["model"], m["context_tokens"], m.get("api_key_env")) // 4
     )
+
+
+def reasoning_growth(m):
+    """Prompt tokens the reasoning of an earlier turn adds: the same short history POSTed twice, without then with
+    `reasoning_content`; None when a request fails or an answer has no prompt_tokens."""
+    call = {
+        "id": "call_1",
+        "type": "function",
+        "function": {"name": "ping", "arguments": json.dumps({"word": "hello"})},
+    }
+    tool_msg = {"role": "tool", "tool_call_id": "call_1", "content": "pong"}
+    prompts = []
+    for with_reasoning in (False, True):
+        assistant = {"role": "assistant", "content": "", "tool_calls": [call]}
+        if with_reasoning:
+            assistant["reasoning_content"] = REASONING
+        body = {
+            "model": m["model"],
+            "temperature": m["temperature"],
+            **(m["extra_body"] or {}),
+            "tools": [PING],
+            "max_tokens": 1,
+            "messages": [ASK, assistant, tool_msg],
+        }
+        try:
+            req = urllib.request.Request(m["url"], json.dumps(body).encode(), headers(m))
+            with urllib.request.urlopen(req, timeout=m["timeout"]) as r:
+                prompt = (json.load(r).get("usage") or {}).get("prompt_tokens")
+        except Exception:  # refused, timed out, an HTTP error, an answer that is not a JSON object
+            return None
+        if not isinstance(prompt, (int, float)):
+            return None
+        prompts.append(prompt)
+    return prompts[1] - prompts[0]
 
 
 def headers(m):

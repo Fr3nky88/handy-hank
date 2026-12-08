@@ -15,15 +15,8 @@ import urllib.request
 
 from . import models, sandbox, tools
 from .config import CFG, USER_CONFIG_PATH
+from .models import ASK, PING
 
-PING = {
-    "type": "function",
-    "function": {
-        "name": "ping",
-        "description": "Ping the server to check that tool calls work.",
-        "parameters": {"type": "object", "properties": {"word": {"type": "string"}}, "required": ["word"]},
-    },
-}
 TOOLS = {  # name: (what needs it, how to install it)
     "ffmpeg": ("video tasks", "install ffmpeg: sudo apt install ffmpeg (Debian, Ubuntu), brew install ffmpeg (macOS)"),
     "openscad": (
@@ -41,9 +34,6 @@ KNOBS = [  # the request fields tried in order by the effort check; true/false a
 ]
 LEVELS_RE = re.compile(r"reasoning_effort\s+(?:not\s+)?in\s*[(\[]([^)\]]*)[)\]]")  # the levels a template takes
 DEFAULT_RE = re.compile(r"else\s+['\"]([^'\"]+)['\"]")  # the level a template uses when none is given
-REASONING = (
-    "The user wants the ping tool called with the word hello, so I will call it now and wait for the answer. " * 20
-)
 IMAGE = (
     "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAJ0lEQVR42u3NsQkAA"
     "AjAsP7/tF7hIASyp6lTCQQCgUAgEAgEgi/BAjLD/C5w/SM9AAAAAElFTkSuQmCC"
@@ -82,7 +72,7 @@ def _probe(m):
     start = time.time()
     body = {
         "model": m["model"],
-        "messages": [{"role": "user", "content": 'Call the ping tool with the word "hello".'}],
+        "messages": [ASK],
         "tools": [PING],
         "temperature": m["temperature"],
         "max_tokens": m["max_tokens"],
@@ -269,7 +259,7 @@ def _effort(m, body, data, reasoning_value):
     )
 
 
-def _send_reasoning(m, body, reasoning_value):
+def _send_reasoning(m, reasoning_value):
     """Does the chat template render the reasoning Hank sends back? Two POSTs of the same short history, first without
     the reasoning, then with it; growth in prompt tokens says whether the template keeps it."""
     if reasoning_value != "reasoning_content":
@@ -278,47 +268,32 @@ def _send_reasoning(m, body, reasoning_value):
             "unknown",
             "the probe saw no reasoning_content (the only reasoning Hank sends back)",
         )
-    call = {
-        "id": "call_1",
-        "type": "function",
-        "function": {"name": "ping", "arguments": json.dumps({"word": "hello"})},
-    }
-    user = body["messages"][0]
-    tool_msg = {"role": "tool", "tool_call_id": "call_1", "content": "pong"}
-    prompts = []
-    for with_reasoning in (False, True):
-        assistant = {"role": "assistant", "content": "", "tool_calls": [call]}
-        if with_reasoning:
-            assistant["reasoning_content"] = REASONING
-        answer, _, _ = _post(
-            m,
-            {
-                "model": m["model"],
-                "temperature": m["temperature"],
-                **(m["extra_body"] or {}),
-                "tools": [PING],
-                "max_tokens": 1,
-                "messages": [user, assistant, tool_msg],
-            },
+    growth = models.reasoning_growth(m)
+    if growth is None:
+        return check("send_reasoning", "unknown", "no prompt_tokens in the server's answers")
+    renders = growth >= models.RENDERED
+    detail = (
+        f"the chat template {'renders' if renders else 'drops'} the reasoning of earlier turns "
+        f"(+{growth} prompt tokens)"
+    )
+    setting = m["send_reasoning"]
+    if setting == "auto":
+        return check(
+            "send_reasoning",
+            "ok",
+            detail + ("; auto sends it back" if renders else "; auto does not send it"),
+            None,
+            renders,
         )
-        prompt = (answer.get("usage") or {}).get("prompt_tokens") if answer else None
-        if not isinstance(prompt, (int, float)):
-            return check("send_reasoning", "unknown", "no prompt_tokens in the server's answers")
-        prompts.append(prompt)
-    growth = prompts[1] - prompts[0]
-    if growth >= 100:
-        detail = f"the chat template renders the reasoning of earlier turns (+{growth} prompt tokens)"
-        if m["send_reasoning"]:
-            return check("send_reasoning", "ok", detail, None, True)
-        fix = (
-            f"set send_reasoning: true for this model in {USER_CONFIG_PATH}: the model then sees its earlier reasoning"
-        )
-        return check("send_reasoning", "warn", detail, fix, True)
-    detail = f"the chat template drops the reasoning of earlier turns (+{growth} prompt tokens)"
-    if m["send_reasoning"]:
-        fix = f"set send_reasoning: false for this model in {USER_CONFIG_PATH}: its chat template drops the reasoning"
-        return check("send_reasoning", "warn", detail, fix, False)
-    return check("send_reasoning", "ok", detail, None, False)
+    if setting == renders:
+        return check("send_reasoning", "ok", detail, None, renders)
+    return check(
+        "send_reasoning",
+        "warn",
+        detail,
+        f"set send_reasoning: auto for this model in {USER_CONFIG_PATH} (or remove it: auto is the default)",
+        renders,
+    )
 
 
 def _vision(m):
@@ -513,7 +488,7 @@ def model_checks(m):
         yield tag(reasoning)
         yield tag(_speed(m, body))
         yield tag(_effort(m, body, data, reasoning["value"]))
-        yield tag(_send_reasoning(m, body, reasoning["value"]))
+        yield tag(_send_reasoning(m, reasoning["value"]))
         yield tag(_vision(m))
         served = models.served(m["url"], m["model"], m.get("api_key_env"))
     yield tag(_context(m, data is not None, served))
