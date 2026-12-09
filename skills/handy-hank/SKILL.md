@@ -66,11 +66,11 @@ sandbox, run `hank doctor`: it probes the model and checks the machine, with a f
    - `topics:` picks lessons, such as `video`, `3d`, `data`, `docs` or `research`.
    - `worktree: true` makes Hank work in a new git worktree and branch, which is safe for a real repository.
    - `commit: true` commits when the task is done.
-   - `self_review: true` makes Hank compare its diff with the goal once before it finishes, and fix what is
-     missing; it costs only local time. Use it when the goal has constraints that no check tests.
-   - `edge_cases: true` makes Hank, before it finishes, test its change on a fixed list of edge cases (more data
-     than one batch, mixed items, every entry point, each option with the ones that share its code path) and fix
-     what fails; it costs only local time.
+   - `self_review: true` makes Hank, when it would finish, start a new conversation that reviews the change as
+     someone who did not write it: each requirement of the goal, a fixed list of edge cases (more data than one
+     batch, mixed items, every entry point, each option with the ones that share its code path), then the project's
+     style (formatters, linters, the code around it, where tests belong). It costs only local time, about as much
+     again as the work. Use it when the result will ship.
 
    A value that contains `: ` must be quoted or written as a block (`|`).
 

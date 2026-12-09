@@ -95,28 +95,37 @@ STATIC_REFUSED = (
     "FINISH REFUSED: the static check finds errors this run added to the files it changed:\n{errors}\n"
     "Fix them, then call finish again."
 )
-SELF_REVIEW = (
-    "SELF REVIEW: the checks pass. Before you finish, compare your work with the task. For each requirement of the "
-    'goal below (each "must" and "do not", each item of a list), name the line of the diff that meets it '
-    "(path:line), or fix what is missing. Then call finish again.\n\nGOAL:\n{goal}\n\nDIFF:\n{diff}"
-)
-EDGE_CASES = (
-    "EDGE CASES: the checks pass. Before you finish, try to break your change, as a reviewer who did not write it "
-    "would: the checks try only some inputs. For each case below that applies to the files this run changed "
-    "({files}), write a test in the project's tests that tries it, run it, and when it fails fix the code, not the "
+SELF_REVIEW = (  # a new conversation: in the one that wrote the change the model defends its own choices
+    "CODE REVIEW: another worker made the change below for the task that follows, and the checks pass. You did not "
+    "write it: you are its reviewer, and it ships after you. Find what is wrong with it and fix it, in three parts."
+    '\n\n1. THE TASK: for each requirement of the task (each "must" and "do not", each item of a list), find the '
+    "line of the change that meets it, or add what is missing.\n\n"
+    "2. EDGE CASES: try to break it: the checks try only some inputs. For each case below that applies to the "
+    "change, write a test in the project's tests that tries it, run it, and when it fails fix the code, not the "
     "test:\n"
-    "- more data than one batch, page, chunk or buffer of the code your change goes through (find its size there), "
-    "with no item your change handles in the first batch: the first such item comes after it;\n"
-    "- items your change handles mixed with items it does not, in either order, and a first item unlike the rest;\n"
+    "- more data than one batch, page, chunk or buffer of the code the change goes through (find its size there), "
+    "with no item the change handles in the first batch: the first such item comes after it;\n"
+    "- items the change handles mixed with items it does not, in either order, and a first item unlike the rest;\n"
     "- empty input, a single item, empty or missing values;\n"
     "- each new option together with each existing option that shares its code path, and with an input it does not "
     "apply to;\n"
     "- without the new options: the old behaviour, unchanged.\n"
     "Try each case on every command, function or entry point that reaches the changed code, not only on the ones "
     "the checks try. One case per test: a test that mixes cases can pass while one of them fails. A case that fails "
-    "is a bug to fix, unless the goal says that input must fail: never write or change a test to expect the failure. "
-    "Then call finish again, and name the cases you tried in its summary."
+    "is a bug to fix, unless the goal says that input must fail: never write or change a test to expect the "
+    "failure.\n\n"
+    "3. STYLE: the change must read as if the project's maintainers wrote it. Find the project's rules and follow "
+    "them: the configuration of its formatters and linters and the commands its CI or contributing guide runs (run "
+    "them on the files the change touched), and the code around the change: names, structure, error handling, "
+    "messages, docstrings, which test file each test belongs in, how the docs are written. Then the language's best "
+    "practices: no duplicated code or tests (a helper, or a parametrized test where the project uses them), no dead "
+    "code, nothing more complex than it needs to be. Keep a test for every distinct case.\n\n"
+    "Work by writing: the diff is below, so write the first test before you read more, and read only what a failing "
+    "test or a requirement points to.{blocked} What the task asks for stays. Run the checks, then call finish, and "
+    "name in its summary what was missing, the bugs you found, the cases you tried and what you changed for style."
+    "\n\n{task}\n\nTHE CHANGE (its diff against the run's start):\n{diff}"
 )
+BLOCKED_AT = " Reading is blocked after {n} steps in a row that change no file of the work."
 MAX_NO_TOOL = 15
 TOKENS_PER_CHAR = 0.3  # first guess; replaced by the ratio the server reports after each request
 
@@ -364,39 +373,29 @@ class Agent:
         if errs:
             self.run.event("static", errors=len(errs))
             return STATIC_REFUSED.format(errors="\n".join(errs[:30]))
-        review = self.self_review() or self.edge_cases()
-        if review is not None:
-            return review
         raise Finished(summary, result)
 
-    def last_finish(self, knob: str) -> bool:
-        """True when knob is on (the spec's value, else the config's) and this finish would end the run."""
-        on = self.spec[knob] if knob in self.spec else CFG.get(knob, False)
-        return bool(on) and len(self.st["steps_done"]) + 1 >= len(self.spec.get("steps") or [])
-
-    def self_review(self) -> str | None:
-        """The self review message when it is asked: on (the spec's value, else the config's), not yet asked in
-        this run, and this finish would end the run. None otherwise."""
-        if not self.last_finish("self_review") or self.st.get("self_reviewed"):
-            return None
-        self.st["self_reviewed"] = True
+    def self_review(self, summary: str) -> bool:
+        """With self_review on (the spec's value, else the config's), once per run, when the run would end: the
+        conversation restarts with the whole task, the run's diff and the review message, with one more segment of
+        steps. False otherwise."""
+        st = self.st
+        if not self.spec.get("self_review", CFG.get("self_review", False)) or st.get("self_reviewed"):
+            return False
+        st.update(self_reviewed=True, worker_summary=summary)
         steps = self.spec.get("steps") or []
         goals = [g.strip() for g in [self.spec.get("goal", ""), *(s.get("goal", "") for s in steps)] if g.strip()]
-        diff = run_diff(self.wt, self.st.get("changed", {}), self.st.get("base_commit", ""))
+        task = first_message({**self.spec, "goal": "\n\n".join(goals), "steps": None}, self.wt)
+        diff = run_diff(self.wt, st.get("changed", {}), st.get("base_commit", ""))
         self.run.event("self_review", diff_chars=len(diff))
         if len(diff) > 20000:
             diff = diff[:20000] + "\n" + "(cut at 20000 characters: read the files for the rest)"
-        return SELF_REVIEW.format(goal="\n\n".join(goals), diff=diff)
-
-    def edge_cases(self) -> str | None:
-        """The edge cases message when it is asked: on, not yet asked in this run, and this finish would end the run
-        (after the self review when both are on). None otherwise."""
-        if not self.last_finish("edge_cases") or self.st.get("edge_cases_asked"):
-            return None
-        self.st["edge_cases_asked"] = True
-        files = sorted(self.st.get("changed", {}))
-        self.run.event("edge_cases", files=len(files))
-        return EDGE_CASES.format(files=", ".join(files) or "none")
+        blocked = "" if self.max_explore is None else BLOCKED_AT.format(n=self.max_explore)
+        first = {"role": "user", "content": SELF_REVIEW.format(blocked=blocked, task=task, diff=diff)}
+        st.update(messages=[st["messages"][0], first], ring=[], since_progress=0, segment=st["segment"] + 1)
+        st.pop("plan", None)
+        self.run.log("== SELF REVIEW: the conversation restarts with the task and the diff")
+        return True
 
     # --- loop
     def judge(self, check) -> tuple:
@@ -614,9 +613,14 @@ class Agent:
                 msgs += [{"role": "tool", "tool_call_id": c.get("id", ""), "content": PAUSED} for c in calls[i + 1 :]]
                 result = "paused"
             except Finished as f:
-                restart = self.next_step(f.summary)
+                restart = (
+                    "next step" if self.next_step(f.summary) else "self review" if self.self_review(f.summary) else ""
+                )
                 if not restart:
-                    st.update(status="done", summary=f.summary, checks=f.checks)
+                    summary = f.summary  # after a self review: the worker's summary, then the reviewer's
+                    if "worker_summary" in st:
+                        summary = f"{st['worker_summary']}\nReview: {f.summary}"
+                    st.update(status="done", summary=summary, checks=f.checks)
                     changed = {  # a file made and deleted again by the run is no change
                         r: d for r, d in st["changed"].items() if d is not None or Path(self.wt, r).exists()
                     }
@@ -627,7 +631,7 @@ class Agent:
                     }
                     self.run.event("notes", **st["notes"])
                     msgs.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": "OK"})
-                result = "next step" if restart else "finished"
+                result = restart or "finished"
             if other:
                 after = self.known = work_state(self.wt, self.known)
             files = changed_files(before, after) if other else []
@@ -673,7 +677,7 @@ class Agent:
                 "step", step=st["step"], tool=name, args=args_json, secs=round(time.time() - t1, 1), result=head
             )
             if restart:
-                break  # the next step has a new conversation: the rest of this turn belongs to the old one
+                break  # a new conversation (next step, self review): the rest of this turn belongs to the old one
             if st["status"] != "running":
                 return False
             st["ring"].append(step_key(name, args, head))

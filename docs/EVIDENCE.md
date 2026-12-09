@@ -1345,6 +1345,52 @@ finished Hank's work in all four cells. In the first two cells here, the foreman
 A second local cell is not counted: other programs filled the machine's memory, and llama-server died after 12
 minutes. The limit: three runs, one task.
 
+## Code quality: the review in a new conversation (2026-12-09)
+
+"Passed" above means the hidden checks passed. The 11 diffs of the sqlite-extras A/B (4 Opus alone, 7 with Hank) were
+then compared on quality.
+- **The project's own tools** found no real difference. Every diff passes the suite, flake8, mypy and cog, and its
+  tests run 94-100% of its new lines.
+- **A blind review** ranked the 4 Opus-alone diffs first. It was one Opus subagent, reading the diffs without names and
+  in a shuffled order.
+- **Two bugs no hidden check tried,** reproduced by running them:
+  - **The late batch:** `insert --extras-key` fails ("Try using --alter") when the first ragged row comes after the
+    first batch of 100. Opus alone had it in 1 of 4 diffs, Hank in 6 of 7. It mirrors the Python API, which fails the
+    same way, so it is a choice as much as a bug.
+  - **`bulk`:** `bulk --extras-key` crashes with a ProgrammingError on a row that is not ragged. Opus alone had it in 0
+    of 4 diffs, Hank in 3 of 7.
+
+**How it was measured.** Hank ran alone on the bench spec, with no foreman: Qwen4 through OpenRouter, half of the runs
+pinned to the bf16 provider. Each result got a probe of the two bugs and the commands sqlite-utils' CI runs.
+
+| Hank's review | runs | both bugs avoided | late batch avoided | `bulk` avoided | black clean | no new pyright error | lines of tests |
+|---|---|---|---|---|---|---|---|
+| goal and diff, same conversation (#17) | 6 | 0 | 0 | 0 | 1 | 3 | 171-208 |
+| plus a list of edge cases, same conversation | 12 | 7 | 8 | 10 | 1 | 1 | 396-783 |
+| edge cases and style, new conversation | 6 | 4 | 4 | 4 | 5 | 2 | 261-434 |
+| Opus alone (A/B rounds 1 and 2) | 4 | 3 | 3 | 4 | 3 | 4 | 166-241 |
+
+- **The edge cases list fixed the bugs but made the style worse.** The 12 runs used three versions of the list. They
+  put their tests in one file, test_cli_insert.py, and up to 51 of them.
+- **A second request in the same conversation** went to the 5 runs that still had a bug. It fixed the 2 bugs whose
+  test had not really tried the case: a ragged row first in the batch, `bulk` tried on ragged rows only. It fixed none
+  of the 4 where the model had chosen the error.
+- **In a new conversation** the review was told another worker made the change. Its tests went to
+  test_cli_bulk.py, test_cli_insert.py and test_cli_memory.py, as Opus alone put them. It ran black, flake8 and cog,
+  merged duplicated tests into parametrized ones and moved repeated code into a helper. The new pyright errors left
+  were `.create` on a `db[...]` that may be a View, in tests.
+- **The late batch is partly the goal's wording.** In 2 of its runs the new reviewer tried the late batch and kept the
+  error, "the same as the Python API". The goal asked for "the equivalents of the Python API's" options.
+- **Cost.** The review took about as many steps as the work: 55-89 against 57-89. It read 1-2 times its tokens, $0.04-0.08
+  on OpenRouter against $0.02-0.05. Minutes were 4-6 against 2.5 on the mixed providers, and 11-30 against 9 on bf16.
+- **A stall.** One review read 12 times without a change, which blocks reading; then its replies were cut while it
+  reasoned. It finished after two resumes. The message now asks to write the first test before reading more, and
+  names the limit.
+
+**The result is the self review.** One review in a new conversation replaces the self review in the same conversation:
+the task's requirements, the edge cases and the style, in one message (`self_review: true`, docs/DESIGN.md). The
+version measured above had a same-conversation self review before it. The limit: one task.
+
 ## Judge checks (task 14)
 
 A check can ask a model instead of running a command: `{name, judge: "<what the output must show>", files: [...]}`
