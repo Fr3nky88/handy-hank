@@ -26,23 +26,18 @@ in [EVIDENCE](EVIDENCE.md). This is what comes next, roughly in order.
 4. **Integrations.** The plugin (Claude Code, Codex, Copilot), the Gemini CLI extension and `hank mcp` exist; next:
    - real runs with each agent, beyond Claude Code;
    - `hank cost` for Codex's session logs.
-5. **Code quality of small models.** Lesson lines, linter rules in the checks and a self-review of the diff. Each is
-   measured on tasks it was not written for. Done in issue #12: the project's own formatter runs after each edit; the
-   guards look at the effect of a step, not the shape of its command; a command that puts changed files back to an older
-   version is named, with a saved copy to restore. On `bench/` before and after: 20/20 runs passed in each, the cost
-   within the spread between runs (docs/EVIDENCE.md). The self-review of the diff is `self_review: true` (#17).
-6. **Speed.**
+5. **Speed.**
    - Streaming with an idle timeout.
    - Old tool outputs collapsed to one line, measured against the prompt cache.
-7. **The report card.**
+6. **The report card.**
    - Strengths and weaknesses per task kind.
    - Which topics need a guided spec for a model.
    - Then autonomy that adapts to the foreman's verdicts.
-8. **More models.**
+7. **More models.**
    - The benchmark with more local models.
    - Hosted open-model providers with API keys.
    - The advice to put independent calls in one reply, tried again with a model that makes parallel calls.
-9. **Larger measurements.** The saving on larger real tasks, foreman and Hank, from the session logs.
+8. **Larger measurements.** The saving on larger real tasks, foreman and Hank, from the session logs.
 
 ## How Hank is built
 
