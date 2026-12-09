@@ -1,0 +1,25 @@
+title: bench tabulate-typst
+goal: |
+  Implement this project's issue #358 (the project is python-tabulate): a `typst` output format.
+  `tabulate([["spam", 41.9999], ["eggs", "451.0"]], ["strings", "numbers"], tablefmt="typst")` returns the markup
+  of a Typst table (https://typst.app/docs/reference/model/table/):
+
+      #table(
+        columns: 2,
+        align: (left, right),
+        table.header([strings], [numbers]),
+        [spam], [41.9999],
+        [eggs], [451],
+      )
+
+  `columns:` is the number of columns, `align:` each column's alignment as tabulate computes it (decimal shows as
+  right), `table.header(...)` comes only with headers, and each cell is one content block `[...]` with the cell's
+  text as tabulate formats it, without padding. When typst compiles the markup, each cell shows its text as it is:
+  what Typst markup would read as markup is escaped. The format is listed and documented like the other formats, and
+  tested. Every other format behaves as today. The project's venv is .venv: the whole suite, with the doctests of the
+  module and of README.md, runs with `.venv/bin/python -m pytest -q` in about 2 seconds and passes today. The venv
+  has the `typst` package: `typst.compile("file.typ")` returns the PDF bytes, or raises on markup that does not
+  compile.
+checks:
+  - name: hidden checks
+    cmd: bash {task}/check.sh

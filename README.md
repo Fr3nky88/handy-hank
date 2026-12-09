@@ -491,9 +491,13 @@ commands with docs and tests, 11,500 lines. Hank ran Qwen4-35B-A3B through OpenR
   of the three.
 - **The quality behind "passed"** (2026-12-09): the hidden checks missed two bugs that a blind review found, in 6 and 3
   of the 7 Hank diffs and in 1 and 0 of the 4 Opus-alone ones. The self review now runs in a new conversation, as a
-  reviewer who did not write the change, on the task, a list of edge cases and the project's style. Hank alone, 6
-  runs: both bugs avoided in 4, black clean in 5 (1 of 12 before), tests where the project keeps them (EVIDENCE, "Code
-  quality: the review in a new conversation").
+  reviewer who did not write the change, on the task, a list of edge cases and the project's style. Hank alone:
+  - **sqlite-extras, 9 runs:** the `bulk` bug avoided in 5 (0 of 6 without the review), black clean in 8 (1 of 6),
+    tests where the project keeps them.
+  - **A second task, a typst format for python-tabulate:** 0-1 of 46 probes failed, against 4-7 without the review
+    and 10 for the open pull request written for the same issue.
+
+  Details: EVIDENCE, "Code quality: the review in a new conversation".
 
 The less the foreman checks, the less it spends, and the more often Hank's work is right by itself, the less checking
 costs. Details: [EVIDENCE](docs/EVIDENCE.md), "A/B: brief and Hank against Opus alone" and "A/B round 3".

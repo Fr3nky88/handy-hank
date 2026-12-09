@@ -1389,7 +1389,52 @@ pinned to the bf16 provider. Each result got a probe of the two bugs and the com
 
 **The result is the self review.** One review in a new conversation replaces the self review in the same conversation:
 the task's requirements, the edge cases and the style, in one message (`self_review: true`, docs/DESIGN.md). The
-version measured above had a same-conversation self review before it. The limit: one task.
+version measured above had a same-conversation self review before it. The final version ran 3 more times:
+- **`bulk`:** avoided in 1 of 3 runs.
+- **The late batch:** avoided in 0 of 3 runs. All three reviewers tried it and kept the error, because the tool already
+  works that way: a JSON input that adds a column in a later batch also needs `--alter`. That makes it a design choice
+  more than a bug.
+- **Style:** black clean in 3 of 3, with tests in the files the project keeps them in and 249-365 lines of tests.
+
+Over the 9 reviews in a new conversation, `bulk` was avoided in 5 and black was clean in 8.
+
+### A second task: a typst format for python-tabulate
+
+The question was whether the review helps beyond sqlite-extras. The task is python-tabulate's issue #358, a `typst`
+output format, at a fixed commit (`bench/tabulate-typst`). Tabulate is a 2,900-line module, with its tests in eight
+files.
+- **The hidden checks** try the issue's shape with and without headers, the format's listing, the command line, two
+  escaped characters and the whole suite with its doctests.
+- **46 probes** run afterwards (`bench/quality/tabulate-typst-probes.py`). Each compiles one table with typst and reads
+  each cell back as typst shows it. The probes cover markup characters, markup at the start of a cell, comments,
+  multiline cells and headers, `maxcolwidths` wrapping, missing values, empty tables, index and header modes, and
+  alignment.
+- **The setup:** Hank alone, Qwen4 through OpenRouter, three runs per arm.
+- **A reference:** the open pull request #439, written for the same issue, scored with the same probes.
+
+| | runs | probes failed (of 46) | typographic only | tests added | lines added | minutes |
+|---|---|---|---|---|---|---|
+| no review | 3 | 5, 4, 7 | 2, 2, 2 | 3-5 | 137-174 | 2.5-3.2 |
+| self review (new conversation) | 3 | 1, 0, 1 | 0, 2, 2 | 12-14 | 215-315 | 6.8-9.3 |
+| pull request #439 | 1 | 10 | 4 | 2 | 135 | - |
+
+- **What the review fixed.** Without it, every run lost the line breaks of multiline cells, multiline headers and
+  `maxcolwidths` wrapping. Every run also let "1. item" become a numbered list. One run let "+ item" and "/ term"
+  become lists, and "a // b" open a comment that broke the table. With the review, all three kept the line breaks.
+  "1. item" was left in two runs.
+- **Style.** ruff check and ruff format were clean in all six runs, and the tests went to test_output.py.
+- **Cost.** The review took 34-42 steps and 3.3-4.2 minutes. It read 1.1-1.4M tokens and generated 31-38k: less than
+  the work, which took 44-75 steps.
+- **Six earlier runs were not counted.** Five of them read the probes, which sat next to the check script (the
+  sandbox was off). The six counted ran with the probes, the pull request and the earlier runs unreadable. One of
+  them (no review) downloaded pull request #439 from GitHub by itself, and it still had 7 failures.
+
+**On both tasks the review in a new conversation fixed cases the work had missed:**
+- **tabulate:** failures went from 4-7 of 46 to 0-1.
+- **sqlite-extras:** the `bulk` crash was avoided in 5 runs of 9, against 0 of 6 without the review. Black was clean in
+  8 of 9 runs, against 1 of 6.
+
+It costs about as much local time again. The limit: two tasks, 3-9 runs per arm.
 
 ## Judge checks (task 14)
 
